@@ -8,6 +8,7 @@ import com.aicode.feature.agent.domain.tool.explorer.shellQuote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -61,6 +62,7 @@ class RemoteSshEngine @Inject constructor(
         emitAll(streamExec(command, projectPath, timeoutMs))
     }.flowOn(Dispatchers.IO)
 
+    @OptIn(InternalCoroutinesApi::class)
     private fun streamExec(
         command: String,
         projectPath: String?,
@@ -79,7 +81,9 @@ class RemoteSshEngine @Inject constructor(
                 runCatching { session.close() }
             }
         }
-        val cancellationHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+        // 必须用 onCancelling：读循环阻塞在 readLine 上时协程到不了完成态，
+        // 普通完成回调要等远端命令自然结束才触发，关 session 正是为了解除这个阻塞。
+        val cancellationHook = currentCoroutineContext()[Job]?.invokeOnCompletion(onCancelling = true) { cause ->
             if (cause is CancellationException && session.isOpen) {
                 FileLogger.i(TAG, "命令被取消，关闭 session: ${sanitizeCommandForLog(command)}")
                 runCatching { session.close() }
@@ -162,6 +166,7 @@ class RemoteSshEngine @Inject constructor(
         execCaptured(command, projectPath, timeoutMs, unbounded = true)
     }
 
+    @OptIn(InternalCoroutinesApi::class)
     private suspend fun execCaptured(
         command: String,
         projectPath: String?,
@@ -171,6 +176,14 @@ class RemoteSshEngine @Inject constructor(
         val effectiveTimeout = timeoutMs.coerceIn(1L, CommandEngine.MAX_TIMEOUT_MS)
         FileLogger.d(TAG, "执行命令(远程同步) cwd=$projectPath timeout=${effectiveTimeout}ms: ${sanitizeCommandForLog(command)}")
         val session = connection.startExecSession(buildCdCommand(command, projectPath))
+        // 同步路径同样阻塞在 readLine 上：取消时立即关 session，否则旧轮要等远端命令跑完才退出，
+        // 期间的停止、队列消息与闪电插话都会被拖住。
+        val cancellationHook = currentCoroutineContext()[Job]?.invokeOnCompletion(onCancelling = true) { cause ->
+            if (cause is CancellationException && session.isOpen) {
+                FileLogger.i(TAG, "命令被取消，关闭 session: ${sanitizeCommandForLog(command)}")
+                runCatching { session.close() }
+            }
+        }
         val output = if (unbounded) BoundedOutput.hardCapped(MAX_UNBOUNDED_CHARS) else BoundedOutput()
         var exitCode: Int? = null
         try {
@@ -213,6 +226,7 @@ class RemoteSshEngine @Inject constructor(
                 exitCode = session.exitStatus
             }
         } finally {
+            cancellationHook?.dispose()
             runCatching { session.close() }
         }
         FileLogger.v(TAG, "命令完成(远程, 退出码 $exitCode，输出 ${output.totalChars} 字符): ${sanitizeCommandForLog(command)}")

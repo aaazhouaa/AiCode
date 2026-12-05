@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -203,6 +204,7 @@ class LinuxContainerEngine @Inject constructor(
      * 超时后强制终止子进程并在末尾追加一行超时提示，[CommandEvent.Exit] 退出码记为 null。
      * 由于 readLine 是阻塞读，单靠协程超时无法打断，这里用独立看门狗 destroy 进程来解除阻塞。
      */
+    @OptIn(InternalCoroutinesApi::class)
     private fun streamExecNoInstall(
         command: String,
         projectPath: String?,
@@ -216,7 +218,9 @@ class LinuxContainerEngine @Inject constructor(
         // Job 与 flow 收集者不一致会触发「Flow invariant is violated」。这里仅用它在超时时杀进程。
         val watchScope = CoroutineScope(Dispatchers.IO + Job())
         val watchdog = launchKillWatchdog(watchScope, process, effectiveTimeout, timedOut, command)
-        val cancellationHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+        // 必须用 onCancelling：读循环阻塞在 readLine 上时协程到不了完成态，
+        // 普通完成回调要等命令自然结束才触发，杀掉进程正是为了解除这个阻塞。
+        val cancellationHook = currentCoroutineContext()[Job]?.invokeOnCompletion(onCancelling = true) { cause ->
             if (cause is CancellationException && process.isAlive) {
                 FileLogger.i(TAG, "命令被取消，终止进程: ${sanitizeCommandForLog(command)}")
                 runCatching { process.destroy() }
@@ -336,6 +340,7 @@ class LinuxContainerEngine @Inject constructor(
      * [timeoutMs] 为命令最长执行时间（毫秒），钳到 [MAX_TIMEOUT_MS]。超时则强杀进程，
      * 返回已收集的部分输出并在末尾追加超时提示，[ExecResult.exitCode] 记为 null。
      */
+    @OptIn(InternalCoroutinesApi::class)
     private suspend fun execCaptured(
         command: String,
         projectPath: String?,
@@ -347,7 +352,8 @@ class LinuxContainerEngine @Inject constructor(
             FileLogger.d(TAG, "执行命令(同步) cwd=$projectPath timeout=${effectiveTimeout}ms: ${sanitizeCommandForLog(command)}")
             val process = startContainerProcess(command, projectPath)
             val timedOut = AtomicBoolean(false)
-            val cancellationHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            // 同 streamExecNoInstall：阻塞读期间只有取消时立刻杀进程，才能让 readLine 及时返回。
+            val cancellationHook = currentCoroutineContext()[Job]?.invokeOnCompletion(onCancelling = true) { cause ->
                 if (cause is CancellationException && process.isAlive) {
                     FileLogger.i(TAG, "命令被取消，终止进程: ${sanitizeCommandForLog(command)}")
                     runCatching { process.destroy() }
