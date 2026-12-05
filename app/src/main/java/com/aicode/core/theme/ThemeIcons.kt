@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +93,9 @@ fun ThemeIcon(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
-    role: ThemeIconRole = ThemeIconRole.NORMAL
+    role: ThemeIconRole = ThemeIconRole.NORMAL,
+    /** 显式指定图标绘制尺寸；不传时矢量图标按 imageVector 固有尺寸、位图图标按 imageVector 默认尺寸。 */
+    size: Dp? = null
 ) {
     val icons = LocalThemeIcons.current
     val entry = icons.entries[key]
@@ -109,11 +113,17 @@ fun ThemeIcon(
             bitmap = bitmap,
             contentDescription = contentDescription,
             // 位图的固有大小是像素，不能让它撑开默认按 vector 尺寸布局的按钮。
-            modifier = modifier.size(imageVector.defaultWidth, imageVector.defaultHeight),
+            modifier = if (size != null) modifier.size(size)
+            else modifier.size(imageVector.defaultWidth, imageVector.defaultHeight),
             tint = iconTint
         )
     } else {
-        Icon(imageVector = imageVector, contentDescription = contentDescription, modifier = modifier, tint = iconTint)
+        Icon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            modifier = if (size != null) modifier.size(size) else modifier,
+            tint = iconTint
+        )
     }
 }
 

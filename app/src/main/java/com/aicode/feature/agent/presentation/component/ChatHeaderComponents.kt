@@ -164,7 +164,9 @@ internal fun ChatHeader(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        role = if (gitActive) ThemeIconRole.SELECTED else ThemeIconRole.NORMAL
+                        role = if (gitActive) ThemeIconRole.SELECTED else ThemeIconRole.NORMAL,
+                        // GitBranch 图形几乎占满 24dp 画布，视觉上比 Plus 大一圈，缩到 20dp 对齐。
+                        size = 20.dp
                     )
                 }
                 WorkbenchMenuButton(
