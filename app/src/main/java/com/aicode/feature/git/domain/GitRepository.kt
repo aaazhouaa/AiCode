@@ -43,12 +43,12 @@ class GitRepository @Inject constructor(
     var currentRepoPath: String? = null
         private set
 
-    companion object {
+    private companion object {
         /** 提交拓扑图每页加载条数。首批与每次「加载更多」都取这么多条，超过的需滚到底再拉。 */
         const val GRAPH_PAGE_SIZE = 100
 
         /** diff 允许读取的单侧文件字节上限：超过则不拉内容，直接降级为「文件过大」。 */
-        private const val MAX_DIFF_FILE_BYTES = 2L * 1024 * 1024
+        const val MAX_DIFF_FILE_BYTES = 2L * 1024 * 1024
     }
     /**
      * 执行一条 `git` 子命令，返回合并后的 stdout+stderr 文本。仅用于只读命令（status/branches/log/remote 等）：
@@ -301,17 +301,8 @@ class GitRepository @Inject constructor(
     suspend fun graph(
         limit: Int = GRAPH_PAGE_SIZE,
         refs: Map<String, List<GitGraphRef>> = emptyMap()
-    ): GitGraph {
-        // 分批取到目标条数：单次 log 输出过大会被引擎截断（graphAppend 里 runCatching 会退化成空图），
-        // 因此即使要恢复已持久化的较大条数，也按页大小逐批追加。
-        var graph = GitGraph.EMPTY
-        while (true) {
-            val next = graphAppend(graph.commits, refs)
-            if (next.commits.size <= graph.commits.size) return next
-            graph = next
-            if (graph.commits.size >= limit || !graph.hasMore) return graph
-        }
-    }
+    ): GitGraph =
+        graphAppend(emptyList(), refs, limit)
 
     /**
      * 分页加载下一批提交并整体重算泳道布局。

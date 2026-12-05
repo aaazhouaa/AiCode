@@ -112,7 +112,7 @@ class GitViewModel @Inject constructor(
         val loadingCommit: String? = null,
         /** 正在分页加载更旧的提交（滚动到底触发）。不置 busy，避免阻塞写操作。 */
         val graphLoadingMore: Boolean = false,
-        /** 提交拓扑图显示方式：完整 / 紧凑 / 隐藏。 */
+        /** 提交拓扑图显示方式：紧凑 / 隐藏。 */
         val graphDisplayMode: GitGraphDisplayMode = GitGraphDisplayMode.COMPACT,
         /** 提交列表按提交者过滤；null 表示显示全部提交者。 */
         val commitAuthorFilter: String? = null,
@@ -179,14 +179,13 @@ class GitViewModel @Inject constructor(
         val untrackedDirFiles: Map<String, List<String>> = emptyMap()
     )
 
-    /** 并发拉取轻量快照：status + graph(本地 refs，按已持久化的已加载条数) + remote + 可选 identity。 */
+    /** 并发拉取轻量快照：status + graph(本地 refs) + remote + 可选 identity。 */
     private suspend fun loadSnapshot(includeIdentity: Boolean): RepoSnapshot = coroutineScope {
-        val loadedCommitLimit = logPreferences.loadedCommitLimit.first()
         val s = async { repository.status() }
         val localRefs = async { repository.localRefsOnly() }
         val r = async { repository.hasRemote() }
         val id = async { if (includeIdentity) repository.getUserName().isNotBlank() else false }
-        val g = async { repository.graph(limit = loadedCommitLimit, refs = localRefs.await()) }
+        val g = async { repository.graph(refs = localRefs.await()) }
         val status = s.await()
         RepoSnapshot(status, g.await(), r.await(), id.await(), reloadExpandedUntrackedDirs(status))
     }
@@ -507,7 +506,6 @@ class GitViewModel @Inject constructor(
                 val graph = repository.graphAppend(current.graph.commits, current.graph.refs)
                 val commits = graph.toGitCommits()
                 _state.update { it.copy(graph = graph, commits = commits, graphLoadingMore = false) }
-                logPreferences.setLoadedCommitLimit(graph.commits.size)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "加载更多提交失败", e)

@@ -1445,8 +1445,7 @@
     <string name="git_search_commits_hint">Search commit message or author…</string>
     <string name="git_filter_by_author">Filter by author</string>
     <string name="git_filter_all_authors">All authors</string>
-    <string name="git_graph_mode_full">Full commit graph</string>
-    <string name="git_graph_mode_compact">Compact commit graph</string>
+    <string name="git_graph_mode_show">Show commit graph</string>
     <string name="git_graph_mode_hidden">Hide commit graph</string>
 
     <!-- Gitignore -->

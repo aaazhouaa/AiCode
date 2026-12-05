@@ -18,8 +18,6 @@ private val Context.gitGraphDisplayDataStore by preferencesDataStore(
 
 /** 提交拓扑图的显示方式。 */
 enum class GitGraphDisplayMode {
-    /** 完整拓扑：每泳道固定 16dp，分叉多时占用较宽。 */
-    FULL,
     /** 紧凑拓扑：拓扑区宽度设上限，列多时等比压缩泳道，保留分叉关系。 */
     COMPACT,
     /** 隐藏拓扑：不绘制连线，提交信息占满整行。 */
@@ -36,6 +34,7 @@ class GitGraphDisplayRepository @Inject constructor(
     }
 
     val modeFlow: Flow<GitGraphDisplayMode> = context.gitGraphDisplayDataStore.data.map { prefs ->
+        // 旧版本可能存过已删除的 FULL，valueOf 失败时按默认紧凑处理。
         prefs[MODE_KEY]?.let { runCatching { GitGraphDisplayMode.valueOf(it) }.getOrNull() }
             ?: GitGraphDisplayMode.COMPACT
     }

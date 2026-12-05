@@ -1,9 +1,7 @@
 package com.aicode.feature.git.presentation.component
 
 import android.content.ClipData
-import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,9 +81,9 @@ import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Copy
+import compose.icons.feathericons.Eye
 import compose.icons.feathericons.EyeOff
 import compose.icons.feathericons.GitBranch
-import compose.icons.feathericons.Minimize2
 import compose.icons.feathericons.Tag
 import compose.icons.feathericons.RotateCcw
 import compose.icons.feathericons.Search
@@ -157,10 +155,10 @@ internal fun LogTab(
     val naturalLaneWidth = if (graph.maxLane == 0) 10.dp else 16.dp
     val naturalCanvasWidth = naturalLaneWidth * (graph.maxLane + 1) + Spacing.xs * 2
     val graphVisible = !filtering && graphDisplayMode != GitGraphDisplayMode.HIDDEN
-    val canvasWidth = when {
-        !graphVisible -> 0.dp
-        graphDisplayMode == GitGraphDisplayMode.COMPACT -> minOf(naturalCanvasWidth, COMPACT_GRAPH_MAX_WIDTH)
-        else -> naturalCanvasWidth
+    val canvasWidth = if (graphVisible) {
+        minOf(naturalCanvasWidth, COMPACT_GRAPH_MAX_WIDTH)
+    } else {
+        0.dp
     }
     val laneWidth = if (canvasWidth > 0.dp) {
         maxOf(MIN_LANE_WIDTH, (canvasWidth - Spacing.xs * 2) / (graph.maxLane + 1))
@@ -191,7 +189,14 @@ internal fun LogTab(
             AppTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                label = stringResource(R.string.git_search_commits_hint),
+                labelComposable = {
+                    Text(
+                        text = stringResource(R.string.git_search_commits_hint),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false
+                    )
+                },
                 leadingIcon = {
                     Icon(FeatherIcons.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                 },
@@ -212,7 +217,7 @@ internal fun LogTab(
                 onSelect = onAuthorFilterChange
             )
             Spacer(Modifier.width(Spacing.sm))
-            GraphModeToggle(
+            GraphToggleButton(
                 current = graphDisplayMode,
                 onSelect = onChangeGraphDisplayMode
             )
@@ -325,7 +330,7 @@ private fun AuthorFilterButton(
         Surface(
             color = MaterialTheme.semanticColors.mutedSurface,
             shape = RoundedCornerShape(Radius.pill),
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(36.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -337,7 +342,7 @@ private fun AuthorFilterButton(
                 Icon(
                     imageVector = FeatherIcons.User,
                     contentDescription = stringResource(R.string.git_filter_by_author),
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(18.dp),
                     tint = if (selected != null) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -383,58 +388,37 @@ private fun AuthorFilterButton(
     }
 }
 
-/** 拓扑图显示方式三档切换：完整 / 紧凑 / 隐藏，选中档高亮。 */
+/** 拓扑图显示开关：紧凑 / 隐藏切换。 */
 @Composable
-private fun GraphModeToggle(
+private fun GraphToggleButton(
     current: GitGraphDisplayMode,
     onSelect: (GitGraphDisplayMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val options = listOf(
-        GitGraphDisplayMode.FULL to FeatherIcons.GitBranch,
-        GitGraphDisplayMode.COMPACT to FeatherIcons.Minimize2,
-        GitGraphDisplayMode.HIDDEN to FeatherIcons.EyeOff
-    )
+    val hidden = current == GitGraphDisplayMode.HIDDEN
     Surface(
         color = MaterialTheme.semanticColors.mutedSurface,
         shape = RoundedCornerShape(Radius.pill),
-        modifier = modifier
+        modifier = modifier.size(36.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(Radius.pill))
+                .clickable { onSelect(if (hidden) GitGraphDisplayMode.COMPACT else GitGraphDisplayMode.HIDDEN) },
+            contentAlignment = Alignment.Center
         ) {
-            options.forEach { (mode, icon) ->
-                val selected = mode == current
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(Radius.pill))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                            else Color.Transparent
-                        )
-                        .clickable { onSelect(mode) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = stringResource(mode.labelRes()),
-                        modifier = Modifier.size(14.dp),
-                        tint = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            Icon(
+                imageVector = if (hidden) FeatherIcons.EyeOff else FeatherIcons.Eye,
+                contentDescription = stringResource(
+                    if (hidden) R.string.git_graph_mode_show else R.string.git_graph_mode_hidden
+                ),
+                modifier = Modifier.size(18.dp),
+                tint = if (hidden) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.primary
+            )
         }
     }
-}
-
-@StringRes
-private fun GitGraphDisplayMode.labelRes(): Int = when (this) {
-    GitGraphDisplayMode.FULL -> R.string.git_graph_mode_full
-    GitGraphDisplayMode.COMPACT -> R.string.git_graph_mode_compact
-    GitGraphDisplayMode.HIDDEN -> R.string.git_graph_mode_hidden
 }
 
 @Composable
