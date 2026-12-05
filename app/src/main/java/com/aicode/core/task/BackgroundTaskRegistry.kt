@@ -43,14 +43,23 @@ class BackgroundTaskRegistry @Inject constructor() {
         private const val FALLBACK_TITLE_MAX_CHARS = 60
 
         private val SLEEP_TASK = Regex("""^\s*sleep\b""")
+        /**
+         * gradle/gradlew 只在命令位置（行首或 `;` `&&` `|` 之后）才算构建调用，
+         * 避免 `/root/.gradle`、`~/.gradle/gradle.properties` 这类路径里的 gradle 被误判。
+         */
+        private val GRADLE_CALL = Regex(
+            """(^|[;&|]\s*)(\S*/)?gradlew?\b""",
+            RegexOption.IGNORE_CASE
+        )
         private val RELEASE_BUILD =
             Regex("""(assemble|bundle)[\w:]*release""", RegexOption.IGNORE_CASE)
         private val DEBUG_BUILD =
             Regex("""(assemble|bundle)[\w:]*debug""", RegexOption.IGNORE_CASE)
-        private val TEST_TASK = Regex(
-            """\b(pytest|jest|vitest|unittest|playwright)\b|(gradlew|gradle)\b[^\n]*\btest\w*\b|\bgo\s+test\b""",
+        private val TEST_FRAMEWORK = Regex(
+            """\b(pytest|jest|vitest|unittest|playwright)\b|\bgo\s+test\b""",
             RegexOption.IGNORE_CASE
         )
+        private val TEST_TASK = Regex("""\btest\w*\b""", RegexOption.IGNORE_CASE)
         private val AAB_BUILD = Regex("""\bbundle[\w:]*\b""", RegexOption.IGNORE_CASE)
         private val COMPILE_TASK = Regex(
             """\b(compile\w*|cargo\s+build|rustc|cmake|ninja|make)\b""",
@@ -64,26 +73,28 @@ class BackgroundTaskRegistry @Inject constructor() {
             """\b(vite|webpack|esbuild)\b[^\n]*\bbuild\b|\b(npm|pnpm|yarn)\s+run\s+build\b""",
             RegexOption.IGNORE_CASE
         )
-        private val APK_BUILD = Regex("""\bassemble\w*|\bgradlew?\b""", RegexOption.IGNORE_CASE)
+        private val APK_BUILD = Regex("""\bassemble\w*""", RegexOption.IGNORE_CASE)
 
         /**
-         * 按命令行识别人类可读的任务名。顺序敏感：`sleep` 开头的等待命令要先于构建规则，
-         * 否则 `sleep 60; du -sh /root/.gradle` 会被路径里的 gradle 误判成构建；
-         * 其余先判断 Release/Debug 这类具体构建，再判断测试与通用构建，
-         * 否则 `assembleDebug` 会被 Gradle 兜底规则吞成「构建」。
+         * 按命令行识别人类可读的任务名。顺序敏感：先判断具体构建/测试/编译等实质动作，
+         * 再看 gradle 通用调用，最后才是 sleep 纯等待与兜底；
+         * 这样 `sleep 60 && ./gradlew assembleRelease` 会显示构建而不是 sleep，
+         * 而 `sleep 240; du -sh /root/.gradle` 因 gradle 不在命令位置而回退到 sleep。
          */
         fun describe(command: String): String {
             val cmd = command.trim()
+            val gradleCall = GRADLE_CALL.containsMatchIn(cmd)
             return when {
-                SLEEP_TASK.containsMatchIn(cmd) -> "sleep"
                 RELEASE_BUILD.containsMatchIn(cmd) -> "构建 Release"
                 DEBUG_BUILD.containsMatchIn(cmd) -> "构建 Debug"
-                TEST_TASK.containsMatchIn(cmd) -> "运行测试"
+                TEST_FRAMEWORK.containsMatchIn(cmd) || (gradleCall && TEST_TASK.containsMatchIn(cmd)) ->
+                    "运行测试"
                 AAB_BUILD.containsMatchIn(cmd) -> "构建 AAB"
                 COMPILE_TASK.containsMatchIn(cmd) -> "编译"
                 INSTALL_TASK.containsMatchIn(cmd) -> "安装依赖"
                 FRONTEND_BUILD.containsMatchIn(cmd) -> "前端构建"
-                APK_BUILD.containsMatchIn(cmd) -> "构建 APK"
+                APK_BUILD.containsMatchIn(cmd) || gradleCall -> "构建 APK"
+                SLEEP_TASK.containsMatchIn(cmd) -> "sleep"
                 else -> cmd.substringBefore('\n').trim().take(FALLBACK_TITLE_MAX_CHARS)
                     .ifBlank { "后台任务" }
             }

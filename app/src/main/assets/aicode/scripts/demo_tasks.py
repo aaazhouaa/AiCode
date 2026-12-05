@@ -73,10 +73,10 @@ IDLE_SHELL_PATTERNS = [
 # 否则 `pip install pytest` 会被里面的 pytest 误判成「测试」、
 # `git clone .../vite-app` 会被仓库名里的 vite 误判成「前端构建」。
 TASK_LABELS = [
-    # sleep 开头的等待命令先于构建规则，否则 `sleep 60; du -sh /root/.gradle`
-    # 会被路径里的 gradle 误判成「Android 构建」
-    (re.compile(r"^\s*sleep\b", re.I), "sleep"),
-    (re.compile(r"assemble\w*|bundle\w*|gradlew|\bgradle\b", re.I), "Android 构建"),
+    # gradle/gradlew 只在命令位置（行首或 ; && | 之后）才算构建，避开 /root/.gradle 这类路径误判
+    (re.compile(r"(?:^|[;&|]\s*)(?:\S*/)?gradlew?\b", re.I), "Android 构建"),
+    # assemble/bundle 关键词本身即强构建意图，保持宽松匹配
+    (re.compile(r"\bassemble\w*|\bbundle[\w:]*", re.I), "Android 构建"),
     # 包安装类：动作是「装东西」，先于工具名匹配
     (re.compile(r"\bpip3?\s+install\b|\bpoetry\b|\bconda\b|\buv\s+pip\b", re.I), "Python 安装"),
     (re.compile(r"\b(npm|pnpm|yarn)\s+(install|add|ci)\b", re.I), "Node 安装"),
@@ -94,6 +94,8 @@ TASK_LABELS = [
     (re.compile(r"\bpython3?\b", re.I), "Python 脚本"),
     (re.compile(r"\bnode\b|\bnpx\b", re.I), "Node 脚本"),
     (re.compile(r"\bjava\b|\bkotlin\b", re.I), "JVM 任务"),
+    # 纯等待（如 sleep 240）放最后，仅作兜底分类，不压过前面的实质动作
+    (re.compile(r"^\s*sleep\b", re.I), "sleep"),
 ]
 
 CLK_TCK = os.sysconf("SC_CLK_TCK")

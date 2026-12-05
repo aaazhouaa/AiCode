@@ -40,6 +40,21 @@ class BackgroundTaskRegistryTest {
     }
 
     @Test
+    fun testSleepWithRealBuildShowsBuild() {
+        // sleep 后面真跟构建：应显示构建，而不是 sleep
+        assertEquals("构建 Release", BackgroundTaskRegistry.describe("sleep 60 && ./gradlew assembleRelease"))
+        assertEquals("构建 Debug", BackgroundTaskRegistry.describe("sleep 30; gradlew assembleDebug"))
+    }
+
+    @Test
+    fun testGradleOnlyAtCommandPosition() {
+        // 路径里的 .gradle 不是 Gradle 调用，回退到兜底
+        assertEquals("du -sh /root/.gradle", BackgroundTaskRegistry.describe("du -sh /root/.gradle"))
+        // 裸写的 assembleRelease 仍按宽松关键词识别为构建
+        assertEquals("构建 Release", BackgroundTaskRegistry.describe("assembleRelease"))
+    }
+
+    @Test
     fun testDescribeFallback() {
         assertEquals("ls -la", BackgroundTaskRegistry.describe("ls -la"))
         assertEquals("后台任务", BackgroundTaskRegistry.describe("   "))
