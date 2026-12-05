@@ -104,6 +104,41 @@ class GitRepositoryTest {
         assertTrue(repo.listSubdirectories().isEmpty())
     }
 
+    @Test
+    fun discoverRepos_localMode_probesWithContainerRelativePaths() = runTest {
+        val root = java.nio.file.Files.createTempDirectory("ws").toFile()
+        try {
+            java.io.File(root, "app").mkdirs()
+            java.io.File(root, "docs").mkdirs()
+
+            val engine = mockk<CommandEngine>()
+            val commands = mutableListOf<String>()
+            coEvery { engine.runCommandSyncUnbounded(any(), any(), any()) } answers {
+                val command = invocation.args[0].toString()
+                commands.add(command)
+                // 只把 app/ 报为仓库；回显用宿主路径，与上层比对口径一致。
+                // shellQuote 对 ./app 这类安全字符不加引号，实际命令是 -C ./app。
+                if (command.contains("-C ./app")) CommandResult("${root.absolutePath}/app", 0)
+                else CommandResult("", 0)
+            }
+            val workspace = mockk<WorkspaceRepository>()
+            every { workspace.currentPath() } returns root.absolutePath
+            val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+            assertEquals(listOf("${root.absolutePath}/app"), repo.discoverRepos())
+            val script = commands.single()
+            // 容器内宿主绝对路径不存在，探测必须用相对路径，否则 Git 页会误报「不是仓库」。
+            // printf 回显按设计用宿主路径，因此只看 -C 后的探测参数。
+            val probeArgs = Regex("""git -C (\S+) rev-parse""").findAll(script)
+                .map { it.groupValues[1] }.toList()
+            assertEquals(listOf(".", "./app", "./docs"), probeArgs)
+            assertTrue(script.contains("if git -C . rev-parse"))
+            assertTrue(script.contains("if git -C ./app rev-parse"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     // ── status()：porcelain v1 -b 解析 ───────────────────────────
 
     @Test

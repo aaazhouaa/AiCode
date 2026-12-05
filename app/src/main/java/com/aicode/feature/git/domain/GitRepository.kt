@@ -81,18 +81,25 @@ class GitRepository @Inject constructor(
     suspend fun discoverRepos(): List<String> {
         val root = workspaceRepository.currentPath()
         val candidates = mutableListOf(root)
+        // 容器内只绑定了工作区根（cwd 固定 /root/workspace），子目录只能按相对路径探测，
+        // 宿主绝对路径在容器里不存在。回显仍用宿主路径，供上层与 UI 比对。
+        val probePaths = mutableMapOf(root to ".")
         if (!executionModeHolder.capabilities().isRemoteEnvironment) {
             runCatching {
                 // 隐藏目录（.git/.gradle/.github 等）不可能是一级仓库，扫进来只会白起进程。
                 java.io.File(root).listFiles { f -> f.isDirectory && !f.name.startsWith(".") }
                     ?.sortedBy { it.name }
-                    ?.forEach { candidates.add(it.absolutePath) }
+                    ?.forEach {
+                        candidates.add(it.absolutePath)
+                        probePaths[it.absolutePath] = "./${it.name}"
+                    }
             }
         }
         if (candidates.size == 1) return candidates.filter { isGitRepo(it) }
         // 一条 shell 批量判断：每个目录各起一个 PRoot 进程是 Git 页首屏的主要开销（实测 ~153ms/次）。
         val script = candidates.joinToString("\n") { dir ->
-            "if git -C ${shellQuote(dir)} rev-parse --is-inside-work-tree >/dev/null 2>&1; then printf '%s\\n' ${shellQuote(dir)}; fi"
+            val probe = probePaths[dir] ?: "."
+            "if git -C ${shellQuote(probe)} rev-parse --is-inside-work-tree >/dev/null 2>&1; then printf '%s\\n' ${shellQuote(dir)}; fi"
         }
         val output = runCatching { engine.runCommandSyncUnbounded(script, root).output }.getOrDefault("")
         val found = output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toHashSet()
