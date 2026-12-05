@@ -1,5 +1,6 @@
 package com.aicode.feature.settings.domain.service
 
+import com.aicode.core.task.BackgroundTaskRegistry
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.container.CommandEngine
 import com.aicode.feature.settings.data.repository.ProviderKeyRotator
@@ -56,7 +57,8 @@ class ProviderDashboardRunner @Inject constructor(
     private val keyRotator: ProviderKeyRotator,
     private val workspaceRepository: WorkspaceRepository,
     private val fileAccess: FileAccessProvider,
-    private val pathHomeResolver: PathHomeResolver
+    private val pathHomeResolver: PathHomeResolver,
+    private val backgroundTaskRegistry: BackgroundTaskRegistry
 ) {
     companion object {
         private const val TAG = "ProviderDashboardRunner"
@@ -160,7 +162,9 @@ class ProviderDashboardRunner @Inject constructor(
             "AICODE_PROVIDER_BASE_URL=${escape(effectiveBaseUrl)}",
             "AICODE_PROVIDER_DEFAULT_MODEL=${escape(provider.defaultModel)}",
             "AICODE_PROVIDER_SELECTED_MODEL=${escape(provider.selectedModel)}",
-            "AICODE_MODEL=${escape(effectiveModel)}"
+            "AICODE_MODEL=${escape(effectiveModel)}",
+            // 后台任务快照：由 App 侧任务注册表实时生成，面板脚本直接消费，无需再扫进程。
+            "AICODE_BACKGROUND_TASKS=${escape(backgroundTaskRegistry.toJson())}"
         )
 
         // 自定义脚本参数：按提供商配置注入为 AICODE_KEY_<KEY> 环境变量，

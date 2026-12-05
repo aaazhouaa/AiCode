@@ -3,6 +3,9 @@ package com.aicode.feature.agent.domain.tool.container
 import com.aicode.feature.agent.domain.container.BoundedOutput
 import com.aicode.feature.agent.domain.container.CommandEngine
 import com.aicode.feature.agent.domain.container.CommandEvent
+import com.aicode.core.task.BackgroundTaskInfo
+import com.aicode.core.task.BackgroundTaskKind
+import com.aicode.core.task.BackgroundTaskRegistry
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ParameterType
@@ -35,10 +38,14 @@ import javax.inject.Inject
  */
 class ExecuteCommandTool @Inject constructor(
     private val commandEngine: CommandEngine,
-    private val workspaceRepository: WorkspaceRepository
+    private val workspaceRepository: WorkspaceRepository,
+    private val backgroundTaskRegistry: BackgroundTaskRegistry
 ) : AgentTool(), StreamingAgentTool {
     private companion object {
         const val TAG = "ExecuteCommandTool"
+
+        /** 正在执行的 Bash 任务 id 序号；面板按会话展示，不依赖工具调用 id。 */
+        val taskCounter = java.util.concurrent.atomic.AtomicLong(0)
 
         /** 默认超时（秒），与 [LinuxContainerEngine.DEFAULT_TIMEOUT_MS] 对齐。 */
         const val DEFAULT_TIMEOUT_SECONDS = 120L
@@ -105,9 +112,23 @@ class ExecuteCommandTool @Inject constructor(
             val workdir = workspaceRepository.currentPath()
             val timeoutMs = resolveTimeoutMs(args)
             FileLogger.d(TAG, "execute_command (timeout=${timeoutMs}ms): $command")
-            val output = commandEngine.runCommandSync(command, workdir, timeoutMs)
-            FileLogger.v(TAG, "execute_command 完成，输出 ${output.length} 字符")
-            ToolResult.Success(JsonPrimitive(output))
+            val taskId = "bash-${taskCounter.incrementAndGet()}"
+            backgroundTaskRegistry.register(
+                BackgroundTaskInfo(
+                    id = taskId,
+                    title = BackgroundTaskRegistry.describe(command),
+                    command = command,
+                    kind = BackgroundTaskKind.BASH,
+                    startedAtMillis = System.currentTimeMillis()
+                )
+            )
+            try {
+                val output = commandEngine.runCommandSync(command, workdir, timeoutMs)
+                FileLogger.v(TAG, "execute_command 完成，输出 ${output.length} 字符")
+                ToolResult.Success(JsonPrimitive(output))
+            } finally {
+                backgroundTaskRegistry.unregister(taskId)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -133,6 +154,17 @@ class ExecuteCommandTool @Inject constructor(
 
         // 限幅累积：喂回模型的最终结果只保留开头+结尾，避免超大输出撑爆上下文。
         val accumulated = BoundedOutput()
+        val taskId = "bash-${taskCounter.incrementAndGet()}"
+        backgroundTaskRegistry.register(
+            BackgroundTaskInfo(
+                id = taskId,
+                title = BackgroundTaskRegistry.describe(command),
+                command = command,
+                kind = BackgroundTaskKind.BASH,
+                startedAtMillis = System.currentTimeMillis(),
+                sourceSessionId = context.sessionId
+            )
+        )
         try {
             val workdir = workspaceRepository.currentPath()
             val timeoutMs = resolveTimeoutMs(args)
@@ -162,6 +194,8 @@ class ExecuteCommandTool @Inject constructor(
                 ToolResult.Error("执行命令失败：${e.message}")
             }
             emit(ToolStreamEvent.Completed(result))
+        } finally {
+            backgroundTaskRegistry.unregister(taskId)
         }
     }
 }

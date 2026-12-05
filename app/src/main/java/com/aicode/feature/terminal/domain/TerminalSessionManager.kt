@@ -2,6 +2,9 @@ package com.aicode.feature.terminal.domain
 
 import android.content.Context
 import com.aicode.core.util.FileLogger
+import com.aicode.core.task.BackgroundTaskInfo
+import com.aicode.core.task.BackgroundTaskKind
+import com.aicode.core.task.BackgroundTaskRegistry
 import com.aicode.feature.agent.domain.container.ContainerNotInitializedException
 import com.aicode.feature.agent.domain.container.LinuxContainerEngine
 import com.aicode.feature.terminal.presentation.component.AppTerminalSessionClient
@@ -49,7 +52,8 @@ import javax.inject.Singleton
 class TerminalSessionManager @Inject constructor(
     @param:ApplicationContext private val appContext: Context,
     private val containerEngine: LinuxContainerEngine,
-    private val workspaceRepository: WorkspaceRepository
+    private val workspaceRepository: WorkspaceRepository,
+    private val backgroundTaskRegistry: BackgroundTaskRegistry
 ) : TerminalSessionProvider {
     private companion object {
         const val TAG = "TerminalSessionManager"
@@ -216,7 +220,7 @@ class TerminalSessionManager @Inject constructor(
         // 后台命令不抢占当前标签焦点：仅当没有活动标签时才设为当前。
         if (_activeTabId.value == null) _activeTabId.value = id
 
-        if (notify) monitorBackgroundExit(id)
+        monitorBackgroundExit(id, finishOnExit = notify)
 
         startKeepaliveService()
         FileLogger.i(TAG, "后台命令标签 $id: $command")
@@ -334,6 +338,7 @@ class TerminalSessionManager @Inject constructor(
     /** 关闭并销毁标签（用户主动关 / AI close）。从列表移除并杀会话。 */
     override fun closeTab(id: String): Boolean {
         val tab = tab(id) ?: return false
+        backgroundTaskRegistry.unregister(id)
         runCatching { tab.session.finishIfRunning() }
         outputChannels.remove(id)?.close()
         tab.view = null
@@ -390,7 +395,7 @@ class TerminalSessionManager @Inject constructor(
         return if (end < tail.length && tail[end] == ']') code else null
     }
 
-    private fun monitorBackgroundExit(tabId: String) {
+    private fun monitorBackgroundExit(tabId: String, finishOnExit: Boolean = true) {
         monitorScope.launch {
             var seenMarker = false
             var lastOutputLen = -1
@@ -410,19 +415,25 @@ class TerminalSessionManager @Inject constructor(
                     val current = tab(tabId) ?: return@launch
                     if (current.runState is RunState.Running) {
                         val exitCode = extractExitCode(getTabOutput(tabId) ?: "") ?: 0
-                        current.runState = RunState.Finished(exitCode)
-                        outputChannels.remove(tabId)?.close()
-                        bumpRevision()
-                        FileLogger.i(TAG, "兜底：标签 $tabId 检测到退出标记，强制收尾 exit=$exitCode")
-                        if (current.isBackground) maybeStopKeepalive(current)
-                        if (current.notifyOnExit && !current.finishedNotified) {
-                            current.finishedNotified = true
-                            _tabFinishedEvents.tryEmit(
-                                TabFinishedEvent(
-                                    current.id, current.title, current.command, exitCode, current.sourceSessionId,
-                                    tailOutput = getTabOutput(current.id)?.takeTailLines(TAIL_LINES)
+                        if (finishOnExit) {
+                            current.runState = RunState.Finished(exitCode)
+                            outputChannels.remove(tabId)?.close()
+                            bumpRevision()
+                            FileLogger.i(TAG, "兜底：标签 $tabId 检测到退出标记，强制收尾 exit=$exitCode")
+                            if (current.isBackground) maybeStopKeepalive(current)
+                            if (current.notifyOnExit && !current.finishedNotified) {
+                                current.finishedNotified = true
+                                _tabFinishedEvents.tryEmit(
+                                    TabFinishedEvent(
+                                        current.id, current.title, current.command, exitCode, current.sourceSessionId,
+                                        tailOutput = getTabOutput(current.id)?.takeTailLines(TAIL_LINES)
+                                    )
                                 )
-                            )
+                            }
+                        } else {
+                            // notify=false 的后台命令结束后 shell 会保活供复用：命令已不是「运行中」，
+                            // 撤回任务注册即可，标签本身仍可继续输入。
+                            backgroundTaskRegistry.unregister(tabId)
                         }
                     }
                     return@launch
@@ -434,7 +445,25 @@ class TerminalSessionManager @Inject constructor(
 
     private fun addTab(tab: TerminalTab) {
         _tabs.value = _tabs.value + tab
+        if (tab.isBackground) registerBackgroundTask(tab)
         bumpRevision()
+    }
+
+    /** 把后台/插件命令标签登记为可被面板脚本读取的任务；自定义标题优先，否则按命令推断。 */
+    private fun registerBackgroundTask(tab: TerminalTab) {
+        val command = tab.command.orEmpty()
+        val title = tab.title.takeIf { it.isNotBlank() && it != tab.id }
+            ?: BackgroundTaskRegistry.describe(command)
+        backgroundTaskRegistry.register(
+            BackgroundTaskInfo(
+                id = tab.id,
+                title = title,
+                command = command,
+                kind = BackgroundTaskKind.TERMINAL,
+                startedAtMillis = System.currentTimeMillis(),
+                sourceSessionId = tab.sourceSessionId
+            )
+        )
     }
 
     private fun writeToSession(session: TerminalSession, text: String) {
@@ -468,6 +497,7 @@ class TerminalSessionManager @Inject constructor(
             onFinished = { finished ->
                 _tabs.value.firstOrNull { it.session === finished }?.let { target ->
                     target.runState = RunState.Finished(finished.exitStatus)
+                    backgroundTaskRegistry.unregister(target.id)
                     outputChannels.remove(target.id)?.close()
                     bumpRevision()
                     FileLogger.i(TAG, "终端标签 ${target.id} 会话结束 exit=${finished.exitStatus}")

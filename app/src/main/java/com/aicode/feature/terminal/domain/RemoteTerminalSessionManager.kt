@@ -3,6 +3,9 @@ package com.aicode.feature.terminal.domain
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import com.aicode.core.task.BackgroundTaskInfo
+import com.aicode.core.task.BackgroundTaskKind
+import com.aicode.core.task.BackgroundTaskRegistry
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.container.RemoteSshConnection
 import com.aicode.feature.agent.domain.tool.explorer.shellQuote
@@ -53,6 +56,7 @@ class RemoteTerminalSessionManager @Inject constructor(
     private val connection: RemoteSshConnection,
     private val modeHolder: ExecutionModeHolder,
     private val workspaceRepository: WorkspaceRepository,
+    private val backgroundTaskRegistry: BackgroundTaskRegistry,
     @param:ApplicationContext private val context: Context
 ) : TerminalSessionProvider {
 
@@ -114,7 +118,7 @@ class RemoteTerminalSessionManager @Inject constructor(
             command, isBackground = true, notify = notify, title = title,
             sourceSessionId = sourceSessionId, exitOnFinish = notify
         )
-        if (notify) monitorBackgroundExit(id)
+        monitorBackgroundExit(id, finishOnExit = notify)
         FileLogger.i(TAG, "后台命令标签 $id: $command")
         return id
     }
@@ -254,6 +258,7 @@ class RemoteTerminalSessionManager @Inject constructor(
 
     override fun closeTab(id: String): Boolean {
         val tab = tab(id) ?: return false
+        backgroundTaskRegistry.unregister(id)
         runCatching { tab.session.finishIfRunning() }
         outputChannels.remove(id)?.close()
         tab.view = null
@@ -299,7 +304,25 @@ class RemoteTerminalSessionManager @Inject constructor(
 
     private fun addTab(tab: TerminalTab) {
         _tabs.value = _tabs.value + tab
+        if (tab.isBackground) registerBackgroundTask(tab)
         bumpRevision()
+    }
+
+    /** 把远程后台/插件命令标签登记为可被面板脚本读取的任务。 */
+    private fun registerBackgroundTask(tab: TerminalTab) {
+        val command = tab.command.orEmpty()
+        val title = tab.title.takeIf { it.isNotBlank() && it != tab.id }
+            ?: BackgroundTaskRegistry.describe(command)
+        backgroundTaskRegistry.register(
+            BackgroundTaskInfo(
+                id = tab.id,
+                title = title,
+                command = command,
+                kind = BackgroundTaskKind.TERMINAL,
+                startedAtMillis = System.currentTimeMillis(),
+                sourceSessionId = tab.sourceSessionId
+            )
+        )
     }
 
     private fun bumpRevision() {
@@ -310,7 +333,7 @@ class RemoteTerminalSessionManager @Inject constructor(
      * 远程后台命令的退出兜底：交互式 shell channel 不保证在命令结束时及时关闭，单靠
      * onSessionFinished 可能永远收不到；轮询输出中的退出标记强制收尾（与本地实现对齐）。
      */
-    private fun monitorBackgroundExit(tabId: String) {
+    private fun monitorBackgroundExit(tabId: String, finishOnExit: Boolean = true) {
         monitorScope.launch {
             var seenMarker = false
             var lastOutputLen = -1
@@ -328,18 +351,23 @@ class RemoteTerminalSessionManager @Inject constructor(
                     val tab2 = tab(tabId) ?: return@launch
                     if (tab2.runState is RunState.Running) {
                         val exitCode = extractExitCode(getTabOutput(tabId) ?: "") ?: 0
-                        tab2.runState = RunState.Finished(exitCode)
-                        outputChannels.remove(tabId)?.close()
-                        bumpRevision()
-                        FileLogger.i(TAG, "兜底：远程标签 $tabId 检测到退出标记，强制收尾 exit=$exitCode")
-                        if (tab2.notifyOnExit && !tab2.finishedNotified) {
-                            tab2.finishedNotified = true
-                            _tabFinishedEvents.tryEmit(
-                                TabFinishedEvent(
-                                    tab2.id, tab2.title, tab2.command, exitCode, tab2.sourceSessionId,
-                                    tailOutput = getTabOutput(tab2.id)?.takeTailLines(TAIL_LINES)
+                        if (finishOnExit) {
+                            tab2.runState = RunState.Finished(exitCode)
+                            outputChannels.remove(tabId)?.close()
+                            bumpRevision()
+                            FileLogger.i(TAG, "兜底：远程标签 $tabId 检测到退出标记，强制收尾 exit=$exitCode")
+                            if (tab2.notifyOnExit && !tab2.finishedNotified) {
+                                tab2.finishedNotified = true
+                                _tabFinishedEvents.tryEmit(
+                                    TabFinishedEvent(
+                                        tab2.id, tab2.title, tab2.command, exitCode, tab2.sourceSessionId,
+                                        tailOutput = getTabOutput(tab2.id)?.takeTailLines(TAIL_LINES)
+                                    )
                                 )
-                            )
+                            }
+                        } else {
+                            // 命令结束但远程 shell 仍保活（notify=false）：只撤回任务注册。
+                            backgroundTaskRegistry.unregister(tabId)
                         }
                     }
                     return@launch
@@ -375,6 +403,7 @@ class RemoteTerminalSessionManager @Inject constructor(
             _tabs.value.firstOrNull { it.session === finishedSession }?.let { target ->
                 val exitCode = extractExitCode(getTabOutput(target.id) ?: "") ?: 0
                 target.runState = RunState.Finished(exitCode)
+                backgroundTaskRegistry.unregister(target.id)
                 outputChannels.remove(target.id)?.close()
                 bumpRevision()
                 if (target.notifyOnExit && !target.finishedNotified) {

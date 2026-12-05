@@ -84,6 +84,36 @@ AI 助手与开发者可以依据此规范，编写面板脚本（Python / Node 
 | `AICODE_PROVIDER_API_KEY` | `sk-...` | 供应商 API Key |
 | `AICODE_PROVIDER_BASE_URL` | `https://api.openai.com/` | 当前 Key 使用的 Base URL（该 Key 配了自定义地址时用它，否则用供应商 Base URL） |
 
+#### 后台任务快照（`AICODE_BACKGROUND_TASKS`）
+
+执行面板脚本时，App 会把当前正在运行的后台任务（AI 通过 Bash 执行的命令、`terminal` 拉起的后台/插件命令标签）序列化成 JSON 注入该环境变量，脚本无需自己扫描进程：
+
+```json
+[
+  {
+    "id": "bash-3",
+    "title": "构建 Release",
+    "command": "./gradlew :app:assembleArmsoloRelease",
+    "kind": "bash",
+    "sourceSessionId": "sess_98a7bc21",
+    "elapsedSec": 83
+  }
+]
+```
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | String | 任务标识（Bash 任务为 `bash-N`，终端标签为 `term-N`） |
+| `title` | String | 任务名，如「构建 Release」「构建 Debug」「运行测试」「编译」；终端标签优先使用其自定义标题 |
+| `command` | String | 实际执行的命令，超过 300 字符截断 |
+| `kind` | String | `bash`（Bash 工具）或 `terminal`（终端后台/插件命令标签） |
+| `sourceSessionId` | String | 发起任务的会话 id，可能为空 |
+| `elapsedSec` | Number | 已运行秒数，每次刷新面板时由 App 重新计算 |
+
+- 最多 50 条，无任务时为空数组 `[]`。
+- 面板每次执行都会拿到最新快照；进入会话、LLM 请求结束、任务完成与手动刷新都会触发重新执行。
+- App 进程重启后注册表会清空，脚本可回退到进程扫描；仓库内置的 `demo_tasks.py` 就同时支持两种来源。
+
 #### 自定义脚本参数（面板 / DIY 脚本）
 
 在「供应商编辑 → 面板 (DIY)」中可配置任意数量的自定义脚本参数（Key-Value）。
