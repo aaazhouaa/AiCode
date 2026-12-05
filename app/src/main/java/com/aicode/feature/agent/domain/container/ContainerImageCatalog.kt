@@ -171,7 +171,7 @@ internal fun parseContainerImageCatalog(raw: String?): ContainerImageCatalogData
 }
 
 /**
- * 可下载镜像目录，三级来源：**内存 → 仓库磁盘缓存 → 内置 assets**（与 ProviderPresetLibrary 同构）。
+ * 可下载镜像目录，三级来源：**内存 → 仓库磁盘缓存 → 内置 assets**。
  *
  * 内置 assets 是发版快照，版本号只会越来越旧；真实版本清单由 CI 每日同步到仓库 data 分支的
  * [REMOTE_PATH]，[refreshFromNetworkIfStale] 在启动阶段后台拉取并落盘。UI 读取走 [load]，

@@ -37,7 +37,7 @@ Runtime and AI logs have size limits and old-file cleanup mechanisms. When loggi
 
 ### Basic Network Requests
 
-- **Public configuration and catalogs**: depending on cached data, the App fetches model metadata, provider presets, and container image catalogs at startup. Requests may use GitHub and distribution nodes such as jsDelivr. These requests download public data and do not include your chats, workspace content, or API keys.
+- **Public configuration and catalogs**: depending on cached data, the App fetches model metadata and container image catalogs at startup. Requests may use GitHub and distribution nodes such as jsDelivr. These requests download public data and do not include your chats, workspace content, or API keys.
 - **Update checks and downloads**: automatic update checks are enabled by default and can be disabled in settings. Checks use the GitHub Releases API. Update downloads may use a third-party mirror selected in settings; the default is a gh-proxy mirror, which you can change or leave blank to connect directly to GitHub.
 - **Environment and networking features**: downloading container images, installing packages, or using development tools connects to the relevant mirrors, package repositories, or target services. Proxy connectivity checks may also contact an external test site.
 
