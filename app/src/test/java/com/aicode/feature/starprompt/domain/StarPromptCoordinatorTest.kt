@@ -73,7 +73,8 @@ class StarPromptCoordinatorTest {
         store: FakeStarPromptStore,
         isForeground: MutableStateFlow<Boolean>,
         aiBusy: MutableStateFlow<Boolean>,
-        wallClockStartMs: Long = 1_700_000_000_000L
+        wallClockStartMs: Long = 1_700_000_000_000L,
+        persistIntervalMs: Long = StarPromptCoordinator.DEFAULT_PERSIST_INTERVAL_MS
     ): StarPromptCoordinator = StarPromptCoordinator(
         store = store,
         aiBusyFlow = aiBusy,
@@ -83,7 +84,7 @@ class StarPromptCoordinatorTest {
         wallClockMs = { wallClockStartMs + testScheduler.currentTime },
         triggerThresholdMs = StarPromptRepository.TRIGGER_FOREGROUND_MS,
         foregroundSettleMs = StarPromptCoordinator.DEFAULT_FOREGROUND_SETTLE_MS,
-        persistIntervalMs = StarPromptCoordinator.DEFAULT_PERSIST_INTERVAL_MS,
+        persistIntervalMs = persistIntervalMs,
         idleDebounceMs = StarPromptCoordinator.DEFAULT_IDLE_DEBOUNCE_MS
     )
 
@@ -168,7 +169,13 @@ class StarPromptCoordinatorTest {
         )
         val foreground = MutableStateFlow(true)
         val aiBusy = MutableStateFlow(false)
-        val coordinator = createCoordinator(store, foreground, aiBusy, wallStart)
+        // 本用例会推进约 38 天虚拟时间；沿用 30 秒落盘周期会让 ticker 唤醒约 11 万次，
+        // 单测因此耗时数分钟。落盘周期只影响前台时长持久化频率，不影响 snooze 到期判断，
+        // 这里放大到 6 小时，唤醒次数降到约 150 次。
+        val coordinator = createCoordinator(
+            store, foreground, aiBusy, wallStart,
+            persistIntervalMs = 6L * 60 * 60 * 1000
+        )
         coordinator.updateUiGate(defaultGate())
 
         // 首次弹出（30s settle + 1.5s debounce）
