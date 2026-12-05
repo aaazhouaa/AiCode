@@ -51,8 +51,8 @@ class GitRepositoryTest {
     private fun createRepo(output: String, exitCode: Int? = 0): GitRepository {
         val engine = mockk<CommandEngine>()
         coEvery { engine.runCommandSyncUnbounded(any(), any(), any()) } answers {
-            // status() 会额外探测 MERGE_HEAD 判断合并状态，该探测须返回空，否则被误判为合并中
-            if (invocation.args[0].toString().contains("MERGE_HEAD")) CommandResult("", 0)
+            // status() 把 MERGE_HEAD 探测合并进同一条命令：返回 status 输出 + 分隔标记 + “未合并”。
+            if (invocation.args[0].toString().contains("MERGE_HEAD")) CommandResult("$output\u001e", exitCode)
             else CommandResult(output, exitCode)
         }
         val workspace = mockk<WorkspaceRepository>()

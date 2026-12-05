@@ -15,6 +15,7 @@ import com.aicode.feature.git.data.repository.GitLogPreferencesRepository
 import com.aicode.feature.git.domain.GitCommandFailureException
 import com.aicode.feature.git.domain.GitOutputTooLargeException
 import com.aicode.feature.git.domain.GitErrorMessage
+import com.aicode.feature.git.domain.GitGraphBuilder
 import com.aicode.feature.git.domain.GitRepository
 import com.aicode.feature.git.domain.model.GitBranch
 import com.aicode.feature.git.domain.model.GitCommit
@@ -222,11 +223,12 @@ class GitViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val allRefs = repository.loadAllRefs()
-                // 用全量 refs 更新 graph 标注（远程分支+标签补全）。
-                val graph = repository.graphAppend(_state.value.graph.commits, allRefs.refsByCommit)
-                val commits = graph.toGitCommits()
+                // 只把全量 refs 的标注合并进已加载提交；不再 graphAppend 追加一页——那会多跑一次
+                // git log 并重算整图，而分支列表与提交列表无关。
+                val current = _state.value
+                val graph = GitGraphBuilder.buildGraph(current.graph.commits, allRefs.refsByCommit, current.graph.hasMore)
                 _state.update {
-                    it.copy(branches = allRefs.branches, tags = allRefs.tags, graph = graph, commits = commits, branchesLoading = false, branchesLoaded = true)
+                    it.copy(branches = allRefs.branches, tags = allRefs.tags, graph = graph, branchesLoading = false, branchesLoaded = true)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

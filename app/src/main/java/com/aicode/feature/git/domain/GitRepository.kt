@@ -83,12 +83,20 @@ class GitRepository @Inject constructor(
         val candidates = mutableListOf(root)
         if (!executionModeHolder.capabilities().isRemoteEnvironment) {
             runCatching {
-                java.io.File(root).listFiles { f -> f.isDirectory }
+                // 隐藏目录（.git/.gradle/.github 等）不可能是一级仓库，扫进来只会白起进程。
+                java.io.File(root).listFiles { f -> f.isDirectory && !f.name.startsWith(".") }
                     ?.sortedBy { it.name }
                     ?.forEach { candidates.add(it.absolutePath) }
             }
         }
-        return candidates.filter { isGitRepo(it) }
+        if (candidates.size == 1) return candidates.filter { isGitRepo(it) }
+        // 一条 shell 批量判断：每个目录各起一个 PRoot 进程是 Git 页首屏的主要开销（实测 ~153ms/次）。
+        val script = candidates.joinToString("\n") { dir ->
+            "if git -C ${shellQuote(dir)} rev-parse --is-inside-work-tree >/dev/null 2>&1; then printf '%s\\n' ${shellQuote(dir)}; fi"
+        }
+        val output = runCatching { engine.runCommandSyncUnbounded(script, root).output }.getOrDefault("")
+        val found = output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toHashSet()
+        return candidates.filter { it in found }
     }
 
     /** 指定路径是否处于 git 工作树内（用于仓库发现与手动指定校验）。 */
@@ -184,7 +192,14 @@ class GitRepository @Inject constructor(
 
     /** `git status` 聚合视图。 */
     suspend fun status(): GitStatus {
-        val raw = git("status", "--porcelain=v1", "-b")
+        // status 与 MERGE_HEAD 合并成一条 shell：两者各要起一次 PRoot 进程，合并后首屏少一次往返。
+        // \u001e 作分隔标记，porcelain 输出不会出现该控制字符。
+        val command = "git -c core.quotepath=false status --porcelain=v1 -b" +
+            "; printf '\\036'" +
+            "; if git -c core.quotepath=false rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then printf '1'; fi"
+        val output = engine.runCommandSyncUnbounded(command, repoCwd()).output
+        val raw = output.substringBefore('\u001e')
+        val mergeInProgress = output.substringAfter('\u001e', "").trim() == "1"
         val lines = raw.split('\n').map { it.removeSuffix("\r") }
 
         var branch = "(unknown)"
@@ -244,7 +259,7 @@ class GitRepository @Inject constructor(
                 unstaged.add(GitFileChange(path, y.toString(), staged = false))
             }
         }
-        val isMerging = hasMergeHead() || conflicted.isNotEmpty()
+        val isMerging = mergeInProgress || conflicted.isNotEmpty()
         return GitStatus(branch, ahead, behind, staged, unstaged, untracked, conflicted, isMerging, upstream, isDetached)
     }
 
@@ -614,12 +629,6 @@ class GitRepository @Inject constructor(
         val branch = ref.substringAfter('/', ref)
         return gitChecked("push", remote, "--delete", branch)
     }
-
-    /** 是否正在处于未完成的合并状态（MERGE_HEAD 存在）。 */
-    private suspend fun hasMergeHead(): Boolean =
-        runCatching { git("rev-parse", "-q", "--verify", "MERGE_HEAD").trim() }
-            .getOrDefault("")
-            .let { it.isNotBlank() && !it.startsWith("fatal") }
 
     /**
      * 切换到指定分支或标签。branch 可以是本地分支名、远程分支名或 tag 名。
