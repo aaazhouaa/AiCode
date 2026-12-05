@@ -36,6 +36,7 @@ import com.aicode.R
 import com.aicode.core.theme.Brand
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.ImageViewerRequest
 import com.aicode.core.ui.LocalImageViewer
 import com.aicode.core.ui.ThumbnailCache
 import com.aicode.core.util.ApkInstaller
@@ -67,14 +68,34 @@ internal fun MessageAttachmentList(
     attachments: List<AgentAttachment>,
     onClick: ((AgentAttachment) -> Unit)? = null
 ) {
+    val viewerPages = remember(attachments) {
+        attachments.map { attachment ->
+            if (attachment.isImage && !attachment.hasExternalSource) attachment.toViewerPage() else null
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = Spacing.xs),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
-        attachments.forEach { attachment ->
-            MessageAttachmentRow(attachment = attachment, onClick = onClick)
+        attachments.forEachIndexed { index, attachment ->
+            MessageAttachmentRow(
+                attachment = attachment,
+                onClick = onClick,
+                viewerRequest = viewerPages[index]?.let { page ->
+                    val pages = viewerPages.filterNotNull()
+                    // 一条消息里只有一张图时不必分页；多张时点哪张就定位到哪张，可左右滑浏览
+                    if (pages.size == 1) {
+                        ImageViewerRequest.single(page)
+                    } else {
+                        ImageViewerRequest(
+                            pages = pages,
+                            initialIndex = viewerPages.subList(0, index).count { it != null }
+                        )
+                    }
+                }
+            )
         }
     }
 }
@@ -82,14 +103,15 @@ internal fun MessageAttachmentList(
 @Composable
 private fun MessageAttachmentRow(
     attachment: AgentAttachment,
-    onClick: ((AgentAttachment) -> Unit)? = null
+    onClick: ((AgentAttachment) -> Unit)? = null,
+    viewerRequest: ImageViewerRequest? = null
 ) {
     val viewer = LocalImageViewer.current
     val externalOpener = LocalAttachmentOpener.current
     val handler: (() -> Unit)? = if (attachment.hasExternalSource) {
         { externalOpener.open(attachment) }
-    } else if (attachment.isImage) {
-        { viewer.show(attachment.toViewerRequest()) }
+    } else if (attachment.isImage && viewerRequest != null) {
+        { viewer.show(viewerRequest) }
     } else if (onClick != null) {
         { onClick(attachment) }
     } else {

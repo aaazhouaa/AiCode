@@ -3,6 +3,8 @@ package com.aicode
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.content.Intent
+import android.net.Uri
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewTreeObserver
@@ -14,6 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.IntentCompat
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -90,6 +93,7 @@ import com.aicode.core.theme.ThemePackSlot
 import com.aicode.core.ui.EndModalDrawer
 import com.aicode.core.ui.ImageSource
 import com.aicode.core.ui.ImageViewerHost
+import com.aicode.core.ui.ImageViewerPage
 import com.aicode.core.ui.ImageViewerRequest
 import com.aicode.core.ui.LocalImageViewer
 import com.aicode.core.ui.PAGE_MOTION_MS
@@ -164,6 +168,8 @@ import com.aicode.feature.terminal.domain.TerminalKeepaliveService
 import com.aicode.feature.terminal.presentation.TerminalViewModel
 import com.aicode.feature.terminal.presentation.component.TerminalScreen
 import com.aicode.feature.workspace.presentation.WorkspaceViewModel
+import com.aicode.core.share.SharedFileReceiver
+import com.aicode.core.share.SharedFileRequest
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -224,6 +230,10 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var editorEditSessions: EditorEditSessionRegistry
 
+    /** 其他应用分享进来的文件：Activity 接收后存在进程级缓冲区，由聊天面板取走加入待发送附件。 */
+    @Inject
+    lateinit var sharedFileReceiver: SharedFileReceiver
+
     private var lastStoppedElapsedMs: Long = 0L
     private val touchLockActiveFlow = MutableStateFlow(false)
     private var savedScreenBrightness: Float? = null
@@ -261,6 +271,7 @@ class MainActivity : ComponentActivity() {
         // 绘制到系统状态栏/导航栏之下，让应用背景与系统栏融为一体（消除割裂的色块）。
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        handleShareIntent(intent)
 
         touchLockActiveFlow.value = savedInstanceState?.getBoolean(KEY_TOUCH_LOCK_ACTIVE) ?: false
         if (savedInstanceState?.containsKey(KEY_SAVED_BRIGHTNESS) == true) {
@@ -446,6 +457,42 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         browserManager.setAppForeground(true)
         (applicationContext as? AIEditorApp)?.syncSshKeepalive()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    /**
+     * 接收其他应用分享的文件（ACTION_SEND / ACTION_SEND_MULTIPLE），按 MIME 分为图片与普通文件两组。
+     *
+     * 处理后把 action 改掉：Activity 因语言切换等原因 recreate 时 intent 会再次送到 onCreate，
+     * 不改就会把同一批文件重复加入待发送区。
+     */
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+        val uris = if (action == Intent.ACTION_SEND) {
+            listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        } else {
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+                .filterNotNull()
+        }
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        if (uris.isEmpty() && text.isEmpty()) return
+        intent.action = Intent.ACTION_MAIN
+        intent.removeExtra(Intent.EXTRA_STREAM)
+        intent.removeExtra(Intent.EXTRA_TEXT)
+
+        val images = mutableListOf<Uri>()
+        val files = mutableListOf<Uri>()
+        uris.forEach { uri ->
+            if (contentResolver.getType(uri)?.startsWith("image/") == true) images += uri else files += uri
+        }
+        sharedFileReceiver.submit(SharedFileRequest(images = images, files = files, text = text))
     }
 
     override fun onResume() {
@@ -756,6 +803,18 @@ fun AppNavigation(
     // 常驻侧栏只看窗口宽度：它只在聊天页展开，切到其他页会滑回去（见下方 sidebarWidth）。
     val permanentDrawer = expanded
 
+    // 其他应用分享文件过来：回到聊天页并收起遮住它的抽屉，聊天面板随后把文件加入待发送附件
+    val pendingSharedFiles by agentViewModel.pendingSharedFiles.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingSharedFiles) {
+        if (pendingSharedFiles == null) return@LaunchedEffect
+        navController.navigate("chat") {
+            popUpTo("chat") { inclusive = false }
+            launchSingleTop = true
+        }
+        if (!permanentDrawer) scope.launch { drawerState.close() }
+        if (rightDrawerState.isOpen) scope.launch { rightDrawerState.close() }
+    }
+
     // 侧栏出现时刷一次文件列表：本地模式兼顾 inotify 漏事件，远程模式无 inotify 则完全靠它。
     // 不能直接盯 drawerState.isOpen：大屏常驻侧栏不走 ModalNavigationDrawer，drawerState 永远是 Closed，
     // 那样大屏远程模式下文件树只能靠手动刷新按钮。改取「侧栏可见」：窄窗看抽屉开没开，
@@ -829,7 +888,7 @@ fun AppNavigation(
         val ext = name.substringAfterLast('.', "").lowercase()
         when {
             ext in PREVIEWABLE_IMAGE_EXTS -> drawerImageViewerState.show(
-                ImageViewerRequest(listOf(ImageSource.ContainerPath(path)), name)
+                ImageViewerRequest.single(ImageViewerPage(listOf(ImageSource.ContainerPath(path)), name))
             )
             ext in INSTALLABLE_APK_EXTS -> scope.launch {
                 openSentAttachment(
