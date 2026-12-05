@@ -154,11 +154,22 @@ internal fun ChatHeader(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                IconButton(onClick = onNavigateToGit) {
+                    ThemeIcon(
+                        key = "navigation.git",
+                        imageVector = FeatherIcons.GitBranch,
+                        contentDescription = stringResource(R.string.git_title),
+                        tint = if (gitActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        role = if (gitActive) ThemeIconRole.SELECTED else ThemeIconRole.NORMAL
+                    )
+                }
                 WorkbenchMenuButton(
                     terminalActive = terminalActive,
-                    gitActive = gitActive,
                     onNavigateToTerminal = onNavigateToTerminal,
-                    onNavigateToGit = onNavigateToGit,
                     onEnterTouchLock = onEnterTouchLock,
                     pluginEntries = pluginEntries,
                     pluginLanguageTag = pluginLanguageTag,
@@ -185,13 +196,11 @@ internal fun ChatHeader(
     }
 }
 
-/** 顶栏工作台菜单：终端 / Git 与插件槽位共用同一个溢出入口，避免顶栏继续挤图标。 */
+/** 顶栏工作台菜单：终端与插件槽位共用溢出入口；Git 已独立为顶栏图标按钮。 */
 @Composable
 private fun WorkbenchMenuButton(
     terminalActive: Boolean,
-    gitActive: Boolean,
     onNavigateToTerminal: () -> Unit,
-    onNavigateToGit: () -> Unit,
     onEnterTouchLock: () -> Unit,
     pluginEntries: List<PluginUiEntry>,
     pluginLanguageTag: String,
@@ -204,12 +213,12 @@ private fun WorkbenchMenuButton(
                 key = "chat.overflow",
                 imageVector = FeatherIcons.MoreVertical,
                 contentDescription = stringResource(R.string.common_more),
-                tint = if (terminalActive || gitActive) {
+                tint = if (terminalActive) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                role = if (terminalActive || gitActive) ThemeIconRole.SELECTED else ThemeIconRole.NORMAL
+                role = if (terminalActive) ThemeIconRole.SELECTED else ThemeIconRole.NORMAL
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -221,16 +230,6 @@ private fun WorkbenchMenuButton(
                 onClick = {
                     expanded = false
                     onNavigateToTerminal()
-                }
-            )
-            WorkbenchMenuItem(
-                iconKey = "navigation.git",
-                icon = FeatherIcons.GitBranch,
-                label = stringResource(R.string.git_title),
-                active = gitActive,
-                onClick = {
-                    expanded = false
-                    onNavigateToGit()
                 }
             )
             WorkbenchMenuItem(
