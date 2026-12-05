@@ -28,6 +28,18 @@ class BackgroundTaskRegistryTest {
     }
 
     @Test
+    fun testDescribeSleepBeforeBuildKeywords() {
+        assertEquals(
+            "sleep",
+            BackgroundTaskRegistry.describe(
+                "sleep 240; du -sh /root/.gradle; ls /root/workspace/app/build 2>/dev/null | head -n 5; echo done"
+            )
+        )
+        assertEquals("sleep", BackgroundTaskRegistry.describe("sleep 90"))
+        assertEquals("构建 Release", BackgroundTaskRegistry.describe("./gradlew :app:assembleArmsoloRelease"))
+    }
+
+    @Test
     fun testDescribeFallback() {
         assertEquals("ls -la", BackgroundTaskRegistry.describe("ls -la"))
         assertEquals("后台任务", BackgroundTaskRegistry.describe("   "))

@@ -73,6 +73,9 @@ IDLE_SHELL_PATTERNS = [
 # 否则 `pip install pytest` 会被里面的 pytest 误判成「测试」、
 # `git clone .../vite-app` 会被仓库名里的 vite 误判成「前端构建」。
 TASK_LABELS = [
+    # sleep 开头的等待命令先于构建规则，否则 `sleep 60; du -sh /root/.gradle`
+    # 会被路径里的 gradle 误判成「Android 构建」
+    (re.compile(r"^\s*sleep\b", re.I), "sleep"),
     (re.compile(r"assemble\w*|bundle\w*|gradlew|\bgradle\b", re.I), "Android 构建"),
     # 包安装类：动作是「装东西」，先于工具名匹配
     (re.compile(r"\bpip3?\s+install\b|\bpoetry\b|\bconda\b|\buv\s+pip\b", re.I), "Python 安装"),

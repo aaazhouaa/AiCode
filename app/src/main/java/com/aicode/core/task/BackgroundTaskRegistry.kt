@@ -42,6 +42,7 @@ class BackgroundTaskRegistry @Inject constructor() {
 
         private const val FALLBACK_TITLE_MAX_CHARS = 60
 
+        private val SLEEP_TASK = Regex("""^\s*sleep\b""")
         private val RELEASE_BUILD =
             Regex("""(assemble|bundle)[\w:]*release""", RegexOption.IGNORE_CASE)
         private val DEBUG_BUILD =
@@ -66,12 +67,15 @@ class BackgroundTaskRegistry @Inject constructor() {
         private val APK_BUILD = Regex("""\bassemble\w*|\bgradlew?\b""", RegexOption.IGNORE_CASE)
 
         /**
-         * 按命令行识别人类可读的任务名。顺序敏感：先判断 Release/Debug 这类具体构建，
-         * 再判断测试与通用构建，否则 `assembleDebug` 会被 Gradle 兜底规则吞成「构建」。
+         * 按命令行识别人类可读的任务名。顺序敏感：`sleep` 开头的等待命令要先于构建规则，
+         * 否则 `sleep 60; du -sh /root/.gradle` 会被路径里的 gradle 误判成构建；
+         * 其余先判断 Release/Debug 这类具体构建，再判断测试与通用构建，
+         * 否则 `assembleDebug` 会被 Gradle 兜底规则吞成「构建」。
          */
         fun describe(command: String): String {
             val cmd = command.trim()
             return when {
+                SLEEP_TASK.containsMatchIn(cmd) -> "sleep"
                 RELEASE_BUILD.containsMatchIn(cmd) -> "构建 Release"
                 DEBUG_BUILD.containsMatchIn(cmd) -> "构建 Debug"
                 TEST_TASK.containsMatchIn(cmd) -> "运行测试"
