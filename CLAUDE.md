@@ -18,14 +18,14 @@
 
 ## 构建与验证
 
-**改完编译型代码（`.kt` / `.gradle.kts` / `AndroidManifest.xml`）→ 提交前必跑冒烟编译；`git push` 前必跑单元测试，并跑 `check_migrations.py` 迁移对账。** 只改文档 / 资源文案 / 纯 `.md` 时这些都跳过；插件 TS / Vue / 宿主页面 SDK 改动按下方插件条目单独验证。
+**改完编译型代码（`.kt` / `.gradle.kts` / `AndroidManifest.xml`）→ 先跑单元测试确认逻辑。构建 APK（debug / release）必须由用户明确要求后才执行，不得作为改完代码后的默认收尾动作；出包构建本身即完整的编译验证，不再单独跑冒烟编译。`git push` 前必跑单元测试，并跑 `check_migrations.py` 迁移对账。** 只改文档 / 资源文案 / 纯 `.md` 时这些都跳过；插件 TS / Vue / 宿主页面 SDK 改动按下方插件条目单独验证。
 
 | 用途 | 命令 |
 | --- | --- |
-| 冒烟编译（日常默认） | `./gradlew :app:assembleArmsoloDebug` |
-| 推送前单测 | `./gradlew :app:testArmsoloDebugUnitTest` |
+| 日常验证（修改后先跑） | `./gradlew :app:testArmsoloDebugUnitTest` |
+| 出 debug 包（**用户明确要求后**） | `./gradlew :app:assembleArmsoloDebug` |
+| 出 release 包 / 发版 APK 、AAB（**用户明确要求后**） | `./gradlew assembleRelease` / `./gradlew bundleRelease` |
 | 推送前迁移对账 | `python3 scripts/check_migrations.py`（或 `./gradlew checkMigrations`） |
-| 发版构建 APK / AAB | `./gradlew assembleRelease` / `./gradlew bundleRelease` |
 
 - **插件 SDK / 示例 / 页面资源改动**：`npm --prefix plugins run typecheck:plugins`；改宿主 `PluginRuntimeManager` 的 `host.*` 分支时必跑 `npm --prefix plugins run check:host-methods`（对账 `plugins/sdk/types/host.d.ts` 的 `HostMethodMap`，漏改直接报错）；改 `PluginWebBridge` / `PluginOverlayBridge` 的 `dispatch` 分支或 `app/src/main/assets/plugin-ui/aicode.js` 时必跑 `npm --prefix plugins run check:page-bridge`（两边方法名必须一一对应，否则运行期 `METHOD_UNKNOWN`）；改 `plugin.json` 字段或 `PluginManifestParser` 时必跑 `npm --prefix plugins run check:manifests`（按 `plugins/schema/plugin.schema.json` 校验仓库内全部清单）；改 `plugins/samples` 的 TS 或页面源码后跑 `npm --prefix plugins run build:plugins` 验证构建（`dist/` 与 `pages/` 是生成产物，不提交）；改插件 API 后必须同步改 `plugins/sdk`（`src/index.ts`、`types/aicode.d.ts`、`types/aicode-vue.d.ts`、`types/host.d.ts`），需要发布时再跑 `npm --prefix plugins run build:sdk`；改 `app/src/main/assets/plugin-ui/aicode.js` 后跑 `node scripts/test-plugin-sdk.cjs`。纯文档 / Markdown 跳过。
 - **别用聚合任务做日常验证**：`assembleDebug` / `assembleRelease` / `test` / `build` 都会跨全部 buildType 全跑，耗时极长。
