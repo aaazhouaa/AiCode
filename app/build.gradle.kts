@@ -158,8 +158,11 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            if (keystorePropertiesFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
+            // 本地缺正式签名配置时用 debug 签名兜底，产出可直接安装的包（仅本地测试，正式发版仍走 CI）。
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
             }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // 可复现构建：AGP 8.3+ 默认往 APK 写 version-control-info.textproto，
