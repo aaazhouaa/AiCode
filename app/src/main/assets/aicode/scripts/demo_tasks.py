@@ -599,26 +599,17 @@ def get_all_background_tasks():
 
 
 def task_container(task: dict) -> dict:
-    """把单个任务渲染成「标题 + 来源 + 时长 + 命令」的容器块。"""
+    """把单个任务渲染成「标题 + 来源 + 时长」的容器块。"""
     items = [
         {
             "type": "Row",
             "items": [
-                {"type": "TextBlock", "text": f"**{task['title']}**", "weight": 1},
+                {"type": "TextBlock", "text": task["title"], "weight": 1},
                 {"type": "Badge", "text": task.get("kind_label") or "任务", "style": "Warning"},
                 {"type": "TextBlock", "text": task["elapsed_text"], "size": "Small", "weight": "Bolder"},
             ],
         }
     ]
-    command = (task.get("command") or "").strip()
-    if command:
-        items.append({
-            "type": "TextBlock",
-            "text": command,
-            "size": "Small",
-            "isSubtle": True,
-            "maxLines": 2,
-        })
     return {
         "type": "Container",
         "style": "Subtle",
@@ -652,18 +643,11 @@ def main():
 
         # 收起态：任务名 + 真实已运行时长
         if task_count == 1:
-            compact_text = f"**{primary_task['title']}**（已运行 {primary_task['elapsed_text']}）"
+            compact_text = f"{primary_task['title']}（已运行 {primary_task['elapsed_text']}）"
         else:
-            compact_text = f"**{primary_task['title']}** 等 {task_count} 个任务（最长 {primary_task['elapsed_text']}）"
+            compact_text = f"{primary_task['title']} 等 {task_count} 个任务（最长 {primary_task['elapsed_text']}）"
 
-        task_blocks = [task_container(t) for t in tasks[:5]]
-        if task_count > 5:
-            task_blocks.append({
-                "type": "TextBlock",
-                "text": f"… 另有 {task_count - 5} 个任务未列出",
-                "size": "Small",
-                "isSubtle": True
-            })
+        task_blocks = [task_container(t) for t in tasks]
 
         card = {
             "type": "AdaptiveCard",
@@ -697,7 +681,7 @@ def main():
                         {
                             "type": "Row",
                             "items": [
-                                {"type": "TextBlock", "text": f"⚡ **后台任务 ({task_count})**", "weight": 1},
+                                {"type": "TextBlock", "text": f"⚡ 后台任务 ({task_count})", "weight": 1},
                                 {"type": "Badge", "text": "进行中", "style": "Warning"}
                             ]
                         }
@@ -727,7 +711,7 @@ def main():
                 "type": "Row",
                 "items": [
                     {"type": "StatusDot", "color": "Good", "size": 6},
-                    {"type": "TextBlock", "text": f"**{short_model}** 就绪", "weight": 1},
+                    {"type": "TextBlock", "text": f"{short_model} 就绪", "weight": 1},
                     {"type": "Badge", "text": "空闲", "style": "Good"},
                 ]
             },
