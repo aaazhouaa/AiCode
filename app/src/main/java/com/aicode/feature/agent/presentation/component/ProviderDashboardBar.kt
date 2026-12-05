@@ -15,7 +15,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -205,23 +204,22 @@ fun ProviderDashboardBar(
                             modifier = Modifier.padding(end = Spacing.md)
                         )
 
-                        // 收起状态展示单行卡片摘要
-                        AnimatedVisibility(
-                            visible = !effectiveExpanded,
-                            modifier = Modifier.weight(1f),
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(120))
-                        ) {
-                            AdaptiveCardView(
-                                card = card,
-                                isExpanded = false,
-                                onAction = onCardAction,
-                                onRefresh = onRefreshByButton
-                            )
-                        }
-
-                        if (effectiveExpanded) {
-                            Spacer(Modifier.weight(1f))
+                        // 收起状态展示单行卡片摘要。外层 Column 恒定占用剩余宽度：
+                        // 展开时摘要只做淡出，不再额外插入 weight(1f) 的 Spacer 把同一行的
+                        // 摘要挤窄，否则"刷新"按钮会被向左挤压、快速横移消失。
+                        Column(modifier = Modifier.weight(1f)) {
+                            AnimatedVisibility(
+                                visible = !effectiveExpanded,
+                                enter = fadeIn(tween(180)),
+                                exit = fadeOut(tween(120))
+                            ) {
+                                AdaptiveCardView(
+                                    card = card,
+                                    isExpanded = false,
+                                    onAction = onCardAction,
+                                    onRefresh = onRefreshByButton
+                                )
+                            }
                         }
 
                         Spacer(Modifier.width(Spacing.sm))

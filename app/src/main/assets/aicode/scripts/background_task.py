@@ -22,7 +22,7 @@ import re
 SYSTEM_IGNORE_PATTERNS = [
     "libproot.so",
     "dashboard_task_monitor",
-    "demo_tasks.py",
+    "background_task.py",
     "playwright/mcp",
     "playwright-mcp",
     "@modelcontextprotocol",
@@ -314,7 +314,7 @@ def is_system_noise(cmd: str, pid: str, current_pid: int) -> bool:
     if str(current_pid) == pid:
         return True
     # 忽略面板脚本自身的其它实例（同一脚本可能被 App 并发拉起多次）
-    if "dashboard_task_monitor" in cmd or "demo_tasks.py" in cmd:
+    if "dashboard_task_monitor" in cmd or "background_task.py" in cmd:
         return True
 
     # 方括号包裹的进程名（如 [ps]、[sleep]、[kworker/0:1]）：

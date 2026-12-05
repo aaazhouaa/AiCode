@@ -2000,9 +2000,12 @@ class AIAgentViewModel @Inject constructor(
             sessionUseCase.getEmptySessionOfWorkspace(ws)?.id
         }
         if (reusableId != null) {
-            // 复用的是工作区里另一个空会话时，把它切到当前会话的模式，保持「新会话沿用上一个会话模式」的体验。
+            // 复用的是工作区里另一个空会话时，把它切到当前会话的模式与模型，保持「新会话沿用上一个会话」的体验。
             if (curId != null && reusableId != curId) {
-                sessionUseCase.getSessionById(curId)?.mode?.let { sessionUseCase.updateMode(reusableId, it) }
+                sessionUseCase.getSessionById(curId)?.let { previous ->
+                    sessionUseCase.updateMode(reusableId, previous.mode)
+                    sessionUseCase.updateProviderModel(reusableId, previous.providerId, previous.model)
+                }
             }
             updateSelectedSessionId(reusableId)
             return@launch
@@ -2011,7 +2014,7 @@ class AIAgentViewModel @Inject constructor(
         // 不阻塞会话创建——MCP 环境未就绪/超时时不能卡住「新建会话」。
         mcpManager.reconnectUnconnectedAsync()
         val modeSource = curId?.let { sessionUseCase.getSessionById(it) }
-        val sid = createAndUpsertSession(ws, modeSource = modeSource)
+        val sid = createAndUpsertSession(ws, modeSource = modeSource, modelSource = modeSource)
         pluginObservations.sessionCreated(sid, source = "user", workspaceRef = workspaceRef)
         updateSelectedSessionId(sid)
     }
@@ -3094,21 +3097,36 @@ class AIAgentViewModel @Inject constructor(
     /** 新建会话并落库，返回 id。[modeSource] 为继承模式设置的来源会话。 */
     private suspend fun createAndUpsertSession(
         workspacePath: String,
-        modeSource: ChatSessionEntity? = null
+        modeSource: ChatSessionEntity? = null,
+        modelSource: ChatSessionEntity? = null
     ): String {
-        val s = createSession(workspacePath, modeSource)
+        val s = createSession(workspacePath, modeSource, modelSource)
         sessionUseCase.upsertSession(s)
         return s.id
     }
 
     /**
-     * 创建新会话并按「新会话默认模型」绑定 provider/model；未设置默认时回退全局 active provider。
+     * 创建新会话并绑定 provider/model：优先沿用 [modelSource]（通常是当前会话）已绑定的模型，
+     * 未绑定时回退「新会话默认模型」，再回退全局 active provider。
      * 模式（含进入 PLAN 前的模式）继承 [modeSource]，让新会话沿用上一个会话的模式设置。
      * 所有新建会话的入口（冷启动、新建、删除兜底、ensureSession）都走这里。
      */
-    private suspend fun createSession(workspacePath: String, modeSource: ChatSessionEntity? = null): ChatSessionEntity {
-        val providerId = defaultModelSettingsRepository.getDefaultProviderId().takeIf { it.isNotBlank() }
-        val model = defaultModelSettingsRepository.getDefaultModel().takeIf { it.isNotBlank() }
+    private suspend fun createSession(
+        workspacePath: String,
+        modeSource: ChatSessionEntity? = null,
+        modelSource: ChatSessionEntity? = null
+    ): ChatSessionEntity {
+        val boundProviderId = modelSource?.providerId?.takeIf { it.isNotBlank() }
+        val boundModel = modelSource?.model?.takeIf { it.isNotBlank() }
+        val providerId: String?
+        val model: String?
+        if (boundProviderId != null && boundModel != null) {
+            providerId = boundProviderId
+            model = boundModel
+        } else {
+            providerId = defaultModelSettingsRepository.getDefaultProviderId().takeIf { it.isNotBlank() }
+            model = defaultModelSettingsRepository.getDefaultModel().takeIf { it.isNotBlank() }
+        }
         val effort = if (providerId != null && model != null) {
             modelReasoningEffortRepository.get(providerId, model) ?: ReasoningEffort.MEDIUM.name
         } else {
