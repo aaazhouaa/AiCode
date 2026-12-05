@@ -220,7 +220,9 @@ private fun WorkbenchMenuButton(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                role = if (terminalActive) ThemeIconRole.SELECTED else ThemeIconRole.NORMAL
+                role = if (terminalActive) ThemeIconRole.SELECTED else ThemeIconRole.NORMAL,
+                // MoreVertical 三点铺满 24dp 画布上下边缘，视觉上比同栏的 Plus / GitBranch 更重，缩到 20dp 对齐。
+                size = 20.dp
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
