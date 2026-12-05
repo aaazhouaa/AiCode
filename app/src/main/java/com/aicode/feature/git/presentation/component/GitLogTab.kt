@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +80,7 @@ import com.aicode.feature.git.domain.model.GraphCommit
 import com.aicode.feature.git.domain.model.GraphEdge
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronRight
+import compose.icons.feathericons.Check
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Copy
 import compose.icons.feathericons.EyeOff
@@ -85,6 +89,7 @@ import compose.icons.feathericons.Minimize2
 import compose.icons.feathericons.Tag
 import compose.icons.feathericons.RotateCcw
 import compose.icons.feathericons.Search
+import compose.icons.feathericons.User
 import compose.icons.feathericons.X
 
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -113,6 +118,8 @@ internal fun LogTab(
     onCloseCommit: () -> Unit,
     onFileDiff: (String, String) -> Unit,
     onLoadMore: () -> Unit,
+    authorFilter: String? = null,
+    onAuthorFilterChange: (String?) -> Unit = {},
     onCreateBranchAtCommit: (String, String) -> Unit = { _, _ -> },
     onCreateTagAtCommit: (String, String) -> Unit = { _, _ -> },
     onResetToCommit: (String, String) -> Unit = { _, _ -> }
@@ -124,15 +131,18 @@ internal fun LogTab(
     }
 
     var searchQuery by remember { mutableStateOf("") }
-    val filteredCommits = remember(allCommits, searchQuery) {
-        if (searchQuery.isBlank()) allCommits
-        else {
-            val q = searchQuery.trim().lowercase()
-            allCommits.filter {
+    // 提交者筛选：只列出已加载提交里出现过的作者；持久化的作者若不在其中（历史被改写等）则按「全部」处理。
+    val authors = remember(allCommits) { allCommits.map { it.author }.distinct() }
+    val activeAuthor = authorFilter?.takeIf { it in authors }
+    val filtering = searchQuery.isNotBlank() || activeAuthor != null
+    val filteredCommits = remember(allCommits, searchQuery, activeAuthor) {
+        val q = searchQuery.trim().lowercase()
+        allCommits.filter {
+            (q.isEmpty() ||
                 it.message.lowercase().contains(q) ||
-                    it.author.lowercase().contains(q) ||
-                    it.shortHash.lowercase().contains(q)
-            }
+                it.author.lowercase().contains(q) ||
+                it.shortHash.lowercase().contains(q)) &&
+                (activeAuthor == null || it.author == activeAuthor)
         }
     }
     val commits = filteredCommits
@@ -146,7 +156,7 @@ internal fun LogTab(
     // 列多时等比压缩泳道，避免把提交信息挤出屏幕；隐藏模式不占宽。节点在泳道内自动居中，无需改绘制。
     val naturalLaneWidth = if (graph.maxLane == 0) 10.dp else 16.dp
     val naturalCanvasWidth = naturalLaneWidth * (graph.maxLane + 1) + Spacing.xs * 2
-    val graphVisible = searchQuery.isBlank() && graphDisplayMode != GitGraphDisplayMode.HIDDEN
+    val graphVisible = !filtering && graphDisplayMode != GitGraphDisplayMode.HIDDEN
     val canvasWidth = when {
         !graphVisible -> 0.dp
         graphDisplayMode == GitGraphDisplayMode.COMPACT -> minOf(naturalCanvasWidth, COMPACT_GRAPH_MAX_WIDTH)
@@ -168,7 +178,7 @@ internal fun LogTab(
         }
     }
     LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore && graph.hasMore && !graphLoadingMore && searchQuery.isBlank()) onLoadMore()
+        if (shouldLoadMore && graph.hasMore && !graphLoadingMore && !filtering) onLoadMore()
     }
     val cardColor = MaterialTheme.semanticColors.cardSurface
     Column(modifier = Modifier.fillMaxSize()) {
@@ -196,6 +206,12 @@ internal fun LogTab(
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(Spacing.sm))
+            AuthorFilterButton(
+                authors = authors,
+                selected = activeAuthor,
+                onSelect = onAuthorFilterChange
+            )
+            Spacer(Modifier.width(Spacing.sm))
             GraphModeToggle(
                 current = graphDisplayMode,
                 onSelect = onChangeGraphDisplayMode
@@ -214,9 +230,9 @@ internal fun LogTab(
         ) {
             itemsIndexed(commits, key = { _, c -> c.hash }) { index, c ->
                 val shape = when {
-                    index == 0 && commits.size == 1 && (!graph.hasMore || searchQuery.isNotBlank()) -> RoundedCornerShape(Radius.lg)
+                    index == 0 && commits.size == 1 && (!graph.hasMore || filtering) -> RoundedCornerShape(Radius.lg)
                     index == 0 -> RoundedCornerShape(topStart = Radius.lg, topEnd = Radius.lg)
-                    index == commits.lastIndex && (!graph.hasMore || searchQuery.isNotBlank()) -> RoundedCornerShape(bottomStart = Radius.lg, bottomEnd = Radius.lg)
+                    index == commits.lastIndex && (!graph.hasMore || filtering) -> RoundedCornerShape(bottomStart = Radius.lg, bottomEnd = Radius.lg)
                     else -> RectangleShape
                 }
                 Surface(
@@ -228,9 +244,9 @@ internal fun LogTab(
                     GraphCommitRow(
                         commit = c,
                         lane = graph.lanes[c.hash] ?: 0,
-                        edges = if (searchQuery.isBlank()) edgesByCommit[origIndex].orEmpty() else emptyList(),
-                        activeTopLanes = if (searchQuery.isBlank()) graph.activeTopLanes[c.hash].orEmpty() else emptyList(),
-                        activeBottomLanes = if (searchQuery.isBlank()) graph.activeBottomLanes[c.hash].orEmpty() else emptyList(),
+                        edges = if (!filtering) edgesByCommit[origIndex].orEmpty() else emptyList(),
+                        activeTopLanes = if (!filtering) graph.activeTopLanes[c.hash].orEmpty() else emptyList(),
+                        activeBottomLanes = if (!filtering) graph.activeBottomLanes[c.hash].orEmpty() else emptyList(),
                         laneColors = laneColors,
                         canvasWidth = canvasWidth,
                         laneWidth = laneWidth,
@@ -242,7 +258,7 @@ internal fun LogTab(
                 }
             }
 
-            if (searchQuery.isBlank()) {
+            if (!filtering) {
                 item(key = "footer") {
                     Surface(
                         color = cardColor,
@@ -293,6 +309,76 @@ internal fun LogTab(
                 onCreateTag = { name -> onCreateTagAtCommit(name, commit.hash) },
                 onReset = { mode -> onResetToCommit(commit.hash, mode) }
             )
+        }
+    }
+}
+
+/** 提交者筛选入口：点击弹出作者列表，选中后按该提交者过滤并持久化。 */
+@Composable
+private fun AuthorFilterButton(
+    authors: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            color = MaterialTheme.semanticColors.mutedSurface,
+            shape = RoundedCornerShape(Radius.pill),
+            modifier = Modifier.size(32.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(Radius.pill))
+                    .clickable { expanded = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = FeatherIcons.User,
+                    contentDescription = stringResource(R.string.git_filter_by_author),
+                    modifier = Modifier.size(15.dp),
+                    tint = if (selected != null) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(max = 240.dp)
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.git_filter_all_authors)) },
+                trailingIcon = if (selected == null) {
+                    { Icon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                } else null,
+                onClick = {
+                    onSelect(null)
+                    expanded = false
+                }
+            )
+            authors.forEach { author ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            author,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (selected == author) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    trailingIcon = if (selected == author) {
+                        { Icon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else null,
+                    onClick = {
+                        onSelect(author)
+                        expanded = false
+                    }
+                )
+            }
         }
     }
 }

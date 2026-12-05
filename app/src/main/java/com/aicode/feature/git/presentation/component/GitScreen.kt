@@ -288,6 +288,8 @@ fun GitScreen(
                             onCloseCommit = viewModel::closeCommitDetail,
                             onFileDiff = viewModel::loadCommitFileDiff,
                             onLoadMore = viewModel::loadMoreCommits,
+                            authorFilter = state.commitAuthorFilter,
+                            onAuthorFilterChange = viewModel::setCommitAuthorFilter,
                             onCreateBranchAtCommit = { name, hash -> viewModel.createBranch(name, hash, false) },
                             onCreateTagAtCommit = { name, hash -> viewModel.createTag(name, hash) },
                             onResetToCommit = { hash, mode -> viewModel.resetToCommit(hash, mode) }

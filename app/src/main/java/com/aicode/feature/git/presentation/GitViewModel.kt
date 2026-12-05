@@ -11,6 +11,7 @@ import com.aicode.core.util.LineDiff
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
 import com.aicode.feature.git.data.repository.GitGraphDisplayMode
 import com.aicode.feature.git.data.repository.GitGraphDisplayRepository
+import com.aicode.feature.git.data.repository.GitLogPreferencesRepository
 import com.aicode.feature.git.domain.GitCommandFailureException
 import com.aicode.feature.git.domain.GitOutputTooLargeException
 import com.aicode.feature.git.domain.GitErrorMessage
@@ -61,7 +62,8 @@ class GitViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val themeSettings: ThemeSettingsRepository,
     private val agentWorkflow: AgentWorkflow,
-    private val graphDisplayRepository: GitGraphDisplayRepository
+    private val graphDisplayRepository: GitGraphDisplayRepository,
+    private val logPreferences: GitLogPreferencesRepository
 ) : ViewModel() {
 
     private companion object {
@@ -112,6 +114,8 @@ class GitViewModel @Inject constructor(
         val graphLoadingMore: Boolean = false,
         /** 提交拓扑图显示方式：完整 / 紧凑 / 隐藏。 */
         val graphDisplayMode: GitGraphDisplayMode = GitGraphDisplayMode.COMPACT,
+        /** 提交列表按提交者过滤；null 表示显示全部提交者。 */
+        val commitAuthorFilter: String? = null,
         /** 全量分支/标签是否已加载（进入页面即后台拉取，不阻塞首屏；切 BRANCHES tab 时未完成则继续等）。 */
         val branchesLoaded: Boolean = false,
         /** 正在加载全量分支/标签。 */
@@ -145,7 +149,18 @@ class GitViewModel @Inject constructor(
                 _state.update { it.copy(graphDisplayMode = mode) }
             }
         }
+        viewModelScope.launch {
+            logPreferences.authorFilter.collect { author ->
+                _state.update { it.copy(commitAuthorFilter = author) }
+            }
+        }
         refresh()
+    }
+
+    /** 切换提交者筛选并持久化。 */
+    fun setCommitAuthorFilter(author: String?) {
+        _state.update { it.copy(commitAuthorFilter = author) }
+        viewModelScope.launch { logPreferences.setAuthorFilter(author) }
     }
 
     /** 切换提交拓扑图显示方式并持久化。 */
@@ -164,13 +179,14 @@ class GitViewModel @Inject constructor(
         val untrackedDirFiles: Map<String, List<String>> = emptyMap()
     )
 
-    /** 并发拉取轻量快照：status + graph(本地 refs) + remote + 可选 identity。 */
+    /** 并发拉取轻量快照：status + graph(本地 refs，按已持久化的已加载条数) + remote + 可选 identity。 */
     private suspend fun loadSnapshot(includeIdentity: Boolean): RepoSnapshot = coroutineScope {
+        val loadedCommitLimit = logPreferences.loadedCommitLimit.first()
         val s = async { repository.status() }
         val localRefs = async { repository.localRefsOnly() }
         val r = async { repository.hasRemote() }
         val id = async { if (includeIdentity) repository.getUserName().isNotBlank() else false }
-        val g = async { repository.graph(refs = localRefs.await()) }
+        val g = async { repository.graph(limit = loadedCommitLimit, refs = localRefs.await()) }
         val status = s.await()
         RepoSnapshot(status, g.await(), r.await(), id.await(), reloadExpandedUntrackedDirs(status))
     }
@@ -491,6 +507,7 @@ class GitViewModel @Inject constructor(
                 val graph = repository.graphAppend(current.graph.commits, current.graph.refs)
                 val commits = graph.toGitCommits()
                 _state.update { it.copy(graph = graph, commits = commits, graphLoadingMore = false) }
+                logPreferences.setLoadedCommitLimit(graph.commits.size)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "加载更多提交失败", e)
