@@ -22,15 +22,15 @@
 
 | 用途 | 命令 |
 | --- | --- |
-| 冒烟编译（日常默认） | `./gradlew :app:assembleUniversalDebug` |
-| 推送前单测 | `./gradlew :app:testUniversalDebugUnitTest` |
+| 冒烟编译（日常默认） | `./gradlew :app:assembleArmsoloDebug` |
+| 推送前单测 | `./gradlew :app:testArmsoloDebugUnitTest` |
 | 推送前迁移对账 | `python3 scripts/check_migrations.py`（或 `./gradlew checkMigrations`） |
 | 发版构建 APK / AAB | `./gradlew assembleRelease` / `./gradlew bundleRelease` |
 
 - **插件 SDK / 示例 / 页面资源改动**：`npm --prefix plugins run typecheck:plugins`；改宿主 `PluginRuntimeManager` 的 `host.*` 分支时必跑 `npm --prefix plugins run check:host-methods`（对账 `plugins/sdk/types/host.d.ts` 的 `HostMethodMap`，漏改直接报错）；改 `PluginWebBridge` / `PluginOverlayBridge` 的 `dispatch` 分支或 `app/src/main/assets/plugin-ui/aicode.js` 时必跑 `npm --prefix plugins run check:page-bridge`（两边方法名必须一一对应，否则运行期 `METHOD_UNKNOWN`）；改 `plugin.json` 字段或 `PluginManifestParser` 时必跑 `npm --prefix plugins run check:manifests`（按 `plugins/schema/plugin.schema.json` 校验仓库内全部清单）；改 `plugins/samples` 的 TS 或页面源码后跑 `npm --prefix plugins run build:plugins` 验证构建（`dist/` 与 `pages/` 是生成产物，不提交）；改插件 API 后必须同步改 `plugins/sdk`（`src/index.ts`、`types/aicode.d.ts`、`types/aicode-vue.d.ts`、`types/host.d.ts`），需要发布时再跑 `npm --prefix plugins run build:sdk`；改 `app/src/main/assets/plugin-ui/aicode.js` 后跑 `node scripts/test-plugin-sdk.cjs`。纯文档 / Markdown 跳过。
-- **别用聚合任务做日常验证**：`assembleDebug` / `assembleRelease` / `test` / `build` 都会跨三个 flavor 全跑，耗时极长。
-- 产物：`app/build/outputs/apk/<flavor>/release/app-<flavor>-release.apk`、`.../bundle/<flavor>/release/app-<flavor>-release.aab`。
-- flavor 按 ABI 拆分：`universal`（arm64-v8a + x86_64）、`armsolo`（仅 arm64-v8a）、`x86solo`（仅 x86_64）。
+- **别用聚合任务做日常验证**：`assembleDebug` / `assembleRelease` / `test` / `build` 都会跨全部 buildType 全跑，耗时极长。
+- 产物：`app/build/outputs/apk/armsolo/release/app-armsolo-release.apk`、`.../bundle/armsolo/release/app-armsolo-release.aab`。
+- flavor 仅 `armsolo`（仅 arm64-v8a，内置容器只含 arm 镜像）。
 - release 签名凭据读 `app/keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）；本地通常不存放签名文件，CI 从 GitHub secret 还原到 `app/aicode.jks`。
 - **`targetSdk` 锁定 28**（`minSdk = 26`）：升级前必须先解决两件事——外部工作区目前用 File API 直读 `/storage/emulated/0`（29+ 需改走 `MANAGE_EXTERNAL_STORAGE`），以及 `TerminalKeepaliveService` 的 `dataSync` 前台服务在 35+ 有 6 小时/24 小时累计上限（需换 `specialUse`）。PRoot 已改由 jniLibs 装到 `nativeLibraryDir`，W^X 不再挡容器启动。代价是不能上 Google Play。
 

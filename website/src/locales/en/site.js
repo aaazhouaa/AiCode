@@ -69,7 +69,7 @@ export default {
     steps: {
       install: {
         title: "Download and install the APK",
-        desc: "Choose the slim <code>armsolo</code> package for a physical device, <code>x86solo</code> for an emulator, or <code>universal</code> for both."
+        desc: "Download the arm64 package, which works on most Android phones."
       },
       provider: {
         title: "Set up an AI provider",

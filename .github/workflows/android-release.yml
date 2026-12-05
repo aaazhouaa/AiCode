@@ -1,10 +1,8 @@
 name: Android Release
 
-# 打 Tag（如 v1.0.0）时触发：构建三个签名 Release APK
-#   - universal : arm64-v8a + x86_64，含 arm + x86 两套容器镜像（通用，体积最大）
-#   - armsolo    : 仅 arm64-v8a，仅含 arm 镜像（真机首选，体积约为 universal 的一半）
-#   - x86solo    : 仅 x86_64，仅含 x86 镜像（x86 模拟器/Chromebook，体积约为 universal 的一半）
-# 创建 GitHub Release 并把三个 APK 作为资产发布。
+# 打 Tag（如 v1.0.0）时触发：构建签名 Release APK
+#   - armsolo : 仅 arm64-v8a，仅含 arm 容器镜像（单架构包）
+# 创建 GitHub Release 并把 APK 作为资产发布。
 on:
   push:
     tags:
@@ -106,44 +104,38 @@ jobs:
         run: python3 scripts/check_migrations.py
 
       # 发版质量门禁：跑单元测试，失败即中止，避免发出回归包。
-      # 只跑 universal debug 变体：单测逻辑与 flavor 无关，跑全 flavor 6 变体是重复编译。
+      # 只跑 armsolo debug 变体：单测逻辑与 flavor 无关。
       - name: Run unit tests
-        run: ./gradlew :app:testUniversalDebugUnitTest
+        run: ./gradlew :app:testArmsoloDebugUnitTest
 
-      # 一次性构建全部 flavor 的 release APK（universal/armsolo/x86solo）
+      # 构建 armsolo Release APK（仅 arm64-v8a）。
       # --stacktrace：构建失败时输出完整调用栈，便于在 CI 定位 OOM/内存类根因。
-      - name: Build all flavor Release APKs
-        run: ./gradlew assembleRelease --stacktrace
+      - name: Build armsolo Release APK
+        run: ./gradlew :app:assembleArmsoloRelease --stacktrace
 
-      # 给三个 APK 重命名为「包名-架构-版本」格式，架构用真实 ABI 名便于用户识别：
-      #   aicode-arm64-v1.0.0-rc1.apk      (armsolo)
-      #   aicode-x86_64-v1.0.0-rc1.apk     (x86solo)
-      #   aicode-universal-v1.0.0-rc1.apk  (universal，含两套镜像)
-      - name: Rename APKs by flavor
+      # 给 APK 重命名为「包名-架构-版本」格式，架构用真实 ABI 名便于用户识别：
+      #   aicode-arm64-v1.0.0-rc1.apk
+      - name: Rename APK
         run: |
           mkdir -p dist
           ver="${GITHUB_REF_NAME:-manual}"   # tag 如 v1.0.0-rc1；手动触发时为 manual-N
-          declare -A abi=( [armsolo]=arm64 [x86solo]=x86_64 [universal]=universal )
-          for f in universal armsolo x86solo; do
-            src="app/build/outputs/apk/$f/release/app-$f-release.apk"
-            if [[ -f "$src" ]]; then
-              out="dist/aicode-${abi[$f]}-${ver}.apk"
-              cp "$src" "$out"
-              echo "packaged $out"
-            else
-              echo "::warning::missing $src"
-            fi
-          done
+          src="app/build/outputs/apk/armsolo/release/app-armsolo-release.apk"
+          if [[ -f "$src" ]]; then
+            cp "$src" "dist/aicode-arm64-${ver}.apk"
+            echo "packaged dist/aicode-arm64-${ver}.apk"
+          else
+            echo "::error::missing $src"
+            exit 1
+          fi
 
           # 保留 R8 混淆映射（mapping.txt）到 dist/，随 Release 一起发布，供崩溃堆栈反混淆。
-          # 三个 flavor 共享同一份字节码与混淆结果，取 universal 一份即可；
           # gzip 压缩后只有几 MB（原始约 90MB），retrace/Android Studio 解析前 gunzip 一下。
           # 命名沿用 aicode-<abi>-<ver> 约定，看到崩溃报告里的版本号即可取对应 mapping。
           # AGP 8.x 的 mapping 输出目录是 variant 驼峰名（flavor + BuildType），
-          # 即 outputs/mapping/universalRelease/，不是 outputs/mapping/universal/release/。
-          if [[ -f "app/build/outputs/mapping/universalRelease/mapping.txt" ]]; then
-            gzip -c "app/build/outputs/mapping/universalRelease/mapping.txt" > "dist/aicode-universal-${ver}-mapping.txt.gz"
-            echo "packaged aicode-universal-${ver}-mapping.txt.gz"
+          # 即 outputs/mapping/armsoloRelease/，不是 outputs/mapping/armsolo/release/。
+          if [[ -f "app/build/outputs/mapping/armsoloRelease/mapping.txt" ]]; then
+            gzip -c "app/build/outputs/mapping/armsoloRelease/mapping.txt" > "dist/aicode-arm64-${ver}-mapping.txt.gz"
+            echo "packaged dist/aicode-arm64-${ver}-mapping.txt.gz"
           else
             echo "::warning::missing mapping.txt（R8 混淆映射）"
           fi
@@ -223,10 +215,8 @@ jobs:
           # 产物名约定 aicode-<abi>-<版本>.apk（见 Rename 步骤），故 glob 把 ABI 段放 aicode- 紧后、版本段用 * 兜底。
           # 不要写成 aicode-*-<abi>.apk——那会把 abi 误放末段，与 aicode-<abi>-<ver> 永远匹配不上（rc3 翻车原因）。
           files: |
-            dist/aicode-universal-*.apk
             dist/aicode-arm64-*.apk
-            dist/aicode-x86_64-*.apk
             # R8 映射与 APK 同版本发布，反混淆崩溃报告的凭据（gzip 压缩，体积小）
-            dist/aicode-universal-*mapping.txt.gz
+            dist/aicode-arm64-*mapping.txt.gz
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

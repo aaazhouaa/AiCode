@@ -5,23 +5,21 @@ From installation to your first AI conversation.
 ## System Requirements
 
 - Android 8.0 (API 26) or higher
-- arm64-v8a or x86_64 device
+- arm64-v8a device
 
 ## Download & Install
 
-Download from [GitHub Releases](https://github.com/jieapi/aicode/releases/latest). Pick the package that fits your device:
+Download from [GitHub Releases](https://github.com/jieapi/aicode/releases/latest). Only an arm64-v8a build is published:
 
 | Package | Best for |
 | --- | --- |
-| `armsolo` | Real devices (arm64), smallest size |
-| `x86solo` | Emulators and Chromebooks (x86_64) |
-| `universal` | Both architectures in one package, larger size |
+| `aicode-arm64-<version>.apk` | arm64 devices (most Android phones) |
 
-::: warning Pick the right architecture
-A mismatched architecture will break the built-in container. If you are not sure, use `universal`.
+::: warning arm64 devices only
+The built-in container ships an arm64 image only, so x86_64 emulators are not supported.
 :::
 
-Tip: you can also tap "Download APK" on the [homepage](/en/), which fetches the latest stable `universal` package through an accelerated mirror (falls back to the GitHub link automatically if the mirror is unavailable).
+Tip: you can also tap "Download APK" on the [homepage](/en/), which fetches the latest stable arm64 package through an accelerated mirror (falls back to the GitHub link automatically if the mirror is unavailable).
 
 ## 1. First Launch & Onboarding Guide
 

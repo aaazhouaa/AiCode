@@ -133,4 +133,4 @@ AI 工具或终端可能同时在改同一个文件，而保存会直接用编�
 
 **交由 AI 处理**：AI 运行在容器里，你可以说“把 `~/.aicode/mcp.json` 打印出来查看”或“在 `~/.aicode/skills/` 下写一个新技能”。
 
-**Root 设备**：直接进 `/data/data/com.aicode/files/`（部分系统等价路径是 `/data/user/0/com.aicode/files/`）。其中 `projects/` 是工作区根，`aicode/` 对应 `~/.aicode`，`rootfs/` 是容器系统。注意 debug 构建的包名是 `com.aicode.debug`，两者私有目录完全隔离。
+**Root 设备**：直接进 `/data/data/app.aicode/files/`（部分系统等价路径是 `/data/user/0/app.aicode/files/`）。其中 `projects/` 是工作区根，`aicode/` 对应 `~/.aicode`，`rootfs/` 是容器系统。注意 debug 构建的包名是 `app.aicode.debug`，两者私有目录完全隔离。

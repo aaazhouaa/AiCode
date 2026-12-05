@@ -1,6 +1,6 @@
 name: Beta Build
 
-# push 到 main 时自动构建一个测试包：universal flavor、正式签名、与 release 同配置（R8/资源压缩），
+# push 到 main 时自动构建一个测试包：armsolo flavor（仅 arm64-v8a）、正式签名、与 release 同配置（R8/资源压缩），
 # 仅 applicationId 后缀 .beta（com.aicode.beta，可与正式版同机共存）。
 # 产物上传到 Actions Artifacts（默认保留 90 天），不进 GitHub Release。
 # 打 v* tag 的正式发版走 android-release.yml；合入前门禁走 ci.yml。
@@ -72,25 +72,25 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
-      # 构建 universal beta（arm64-v8a + x86_64，含两套容器镜像的通用包）。
+      # 构建 armsolo beta（仅 arm64-v8a 单架构包）。
       # --stacktrace：失败时输出完整调用栈，便于定位 OOM/内存类根因。
-      - name: Build universal beta APK
-        run: ./gradlew :app:assembleUniversalBeta --stacktrace
+      - name: Build armsolo beta APK
+        run: ./gradlew :app:assembleArmsoloBeta --stacktrace
 
-      # 产物重命名为 aicode-universal-beta-<sha7>.apk，短 sha 便于区分每次构建。
+      # 产物重命名为 aicode-arm64-beta-<sha7>.apk，短 sha 便于区分每次构建。
       # 同时带上 R8 混淆映射（mapping.txt），供 beta 崩溃报告反混淆。
       - name: Rename APK & collect mapping
         run: |
           set -e
           mkdir -p dist
           sha7="${GITHUB_SHA::7}"
-          cp "app/build/outputs/apk/universal/beta/app-universal-beta.apk" \
-             "dist/aicode-universal-beta-${sha7}.apk"
+          cp "app/build/outputs/apk/armsolo/beta/app-armsolo-beta.apk" \
+             "dist/aicode-arm64-beta-${sha7}.apk"
           # AGP 8.x 的 mapping 输出目录是 variant 驼峰名（flavor + BuildType），
-          # 即 outputs/mapping/universalBeta/，不是 outputs/mapping/universal/beta/。
-          if [[ -f "app/build/outputs/mapping/universalBeta/mapping.txt" ]]; then
-            cp "app/build/outputs/mapping/universalBeta/mapping.txt" \
-               "dist/aicode-universal-beta-${sha7}-mapping.txt"
+          # 即 outputs/mapping/armsoloBeta/，不是 outputs/mapping/armsolo/beta/。
+          if [[ -f "app/build/outputs/mapping/armsoloBeta/mapping.txt" ]]; then
+            cp "app/build/outputs/mapping/armsoloBeta/mapping.txt" \
+               "dist/aicode-arm64-beta-${sha7}-mapping.txt"
           fi
           ls -lh dist/
 
@@ -100,6 +100,6 @@ jobs:
           name: aicode-beta-${{ github.sha }}
           # Artifacts 默认保留 90 天，无需显式配置。
           path: |
-            dist/aicode-universal-beta-*.apk
-            dist/aicode-universal-beta-*-mapping.txt
+            dist/aicode-arm64-beta-*.apk
+            dist/aicode-arm64-beta-*-mapping.txt
           if-no-files-found: error

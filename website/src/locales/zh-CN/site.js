@@ -69,7 +69,7 @@ export default {
     steps: {
       install: {
         title: "下载安装 APK",
-        desc: "真机推荐 <code>armsolo</code> 精简包；模拟器选 <code>x86solo</code>，或选 <code>universal</code> 通用包。"
+        desc: "下载 arm64 安装包，适用于绝大多数 Android 手机。"
       },
       provider: {
         title: "配置 AI 供应商",

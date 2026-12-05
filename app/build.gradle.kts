@@ -88,10 +88,9 @@ val syncAiDocs = tasks.register<Sync>("syncAiDocs") {
 android {
     namespace = "com.aicode"
     compileSdk = 36
-    // 不能降到 35.0.0：该版本的 aidl.exe 会把命令行原文写进生成 .java 的首部注释，Windows 路径里的
-    // `\universalDebug` 被 javac 当成 Unicode 转义，报“非法的 Unicode 转义”（仅 universal flavor 会踩到）。
-    // 官方在 35.0.1 修复（issuetracker.google.com/issues/354735915），保持与 AGP 8.9 默认值同一版本线。
-    buildToolsVersion = "35.0.1"
+    // 使用 36.0.0：本容器 aarch64 环境已将该版本 build-tools 替换为可执行的 ARM 二进制，
+    // 而 35.x 未安装且官方包为 x86_64 不可执行。
+    buildToolsVersion = "36.0.0"
 
     signingConfigs {
         create("release") {
@@ -105,7 +104,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.aicode"
+        applicationId = "app.aicode"
         minSdk = 26
         // 仍锁 targetSdk 28，但阻塞项已不是 PRoot：proot 全套改由 jniLibs 装到 nativeLibraryDir
         // （见 sourceSets 与 packaging.jniLibs 注释），W^X 不再挡容器启动。升级前待解决：
@@ -124,56 +123,34 @@ android {
         }
     }
 
-    // 按容器镜像拆包：universal 同时含 arm + x86 两套 Alpine rootfs/proot（兼容所有设备但体积大），
-    // armsolo 仅含 arm（对应 arm64-v8a），x86solo 仅含 x86（对应 x86_64）
-    // ——单架构包体积约为通用包的一半。assets/container/... 由各 flavor 的 sourceSet 提供，
-    // ContainerInstaller.ASSET_DIR 在 universal 下按设备 ABI 选其一，在 solo 包里只剩一套故一定命中。
+    // 仅发布 arm64-v8a 单架构包（armsolo）：内置 Alpine rootfs/proot 只含 arm 一套。
     //
-    // 注意：defaultConfig 不再固定 abiFilters，改由各 flavor 维度决定；universal 默认含全部
-    // 依赖的 ABI（arm64-v8a + x86_64），单架构包各自收敛到单一 ABI，避免错架构设备加载错误的镜像。
+    // 注意：defaultConfig 不固定 abiFilters，由 flavor 决定；当前只有 armsolo 一个 flavor。
     flavorDimensions += "container"
     productFlavors {
-        create("universal") {
-            dimension = "container"
-            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        }
         create("armsolo") {
             dimension = "container"
             ndk { abiFilters += "arm64-v8a" }
         }
-        create("x86solo") {
-            dimension = "container"
-            ndk { abiFilters += "x86_64" }
-        }
     }
 
-    // 容器镜像按 flavor 共享 sourceSet：
-    //   _armAssets 仅物理一份 arm 镜像，由 universal + armsolo 共享
-    //   _x86Assets 仅物理一份 x86 镜像，由 universal + x86solo 共享
-    // 这样单架构包天然只含一套镜像（AGP 资源并集合并：未被引用的目录不参与），
-    // universal 含两套；镜像二进制在仓库里也只各一份，无重复。
-    // 放弃 ignoreAssetsPattern=dir:x86：实测对 container/x86 整树无效（rc1 已证实）。
+    // 容器镜像与 proot 的 sourceSet：_armAssets 提供 arm 镜像，_armJniLibs 提供 arm proot。
     // proot 全套（proot 本体 + 两个 loader）走 jniLibs 而非 assets：
     // 安装器只把 APK 内 lib/<abi>/lib*.so 解压到 nativeLibraryDir，而那是 App 目录里唯一
     // 允许 execve 的位置（SELinux 标签 apk_data_file）。rootfs 仍在 assets→filesDir——
     // 客户机二进制不由内核 execve，而是 proot 的 loader 用 mmap(PROT_EXEC) 映射进内存，
     // 不受 W^X 约束。故命名必须是 lib*.so（libproot-loader32.so 实为 32 位 ELF，同样有效）。
     sourceSets {
-        getByName("universal") { assets.srcDir("src/_armAssets") }
-        getByName("universal") { assets.srcDir("src/_x86Assets") }
         getByName("armsolo") { assets.srcDir("src/_armAssets") }
-        getByName("x86solo") { assets.srcDir("src/_x86Assets") }
-        getByName("universal") { jniLibs.srcDirs("src/_armJniLibs", "src/_x86JniLibs") }
         getByName("armsolo") { jniLibs.srcDir("src/_armJniLibs") }
-        getByName("x86solo") { jniLibs.srcDir("src/_x86JniLibs") }
         // 文档不放在 app/src/main/assets 下，改由 syncAiDocs 从 docs-site/docs 生成后并入
         getByName("main") { assets.srcDir(aiDocsGeneratedDir) }
     }
 
     buildTypes {
-        // debug 加包名后缀 .debug → applicationId 变 com.aicode.debug，与 release（com.aicode）
+        // debug 加包名后缀 .debug → applicationId 变 app.aicode.debug，与 release（app.aicode）
         // 可同机共存、互不覆盖。IDE 跑 debug 不再因签名不同卸载已装的正式版。
-        // 注意：因 applicationId 不同，debug 变体私有目录为 /data/data/com.aicode.debug/，
+        // 注意：因 applicationId 不同，debug 变体私有目录为 /data/data/app.aicode.debug/，
         // release 已解压的容器 rootfs 与工作区项目在 debug 下不可见（需重新解压/clone），属预期隔离行为。
         debug {
             applicationIdSuffix = ".debug"
@@ -193,7 +170,7 @@ android {
             }
         }
         // beta 测试版：继承 release 的全部配置（签名/R8/资源压缩/proguard），仅包名后缀 .beta
-        // → applicationId 变 com.aicode.beta，可与正式版同机共存、互不覆盖。
+        // → applicationId 变 app.aicode.beta，可与正式版同机共存、互不覆盖。
         // 由 .github/workflows/beta.yml 在 push main 时构建并上传 Artifacts，供测机验证。
         create("beta") {
             initWith(getByName("release"))
@@ -274,8 +251,8 @@ android {
 
     // 迁移测试（MigrationTestHelper）在 Robolectric 下从合并后的 assets 读 Room 导出的 schema，
     // 路径为 <databaseClass 全限定名>/<version>.json；AGP 不会把 unit test sourceSet 的 assets
-    // 合并进 Robolectric 的 assets（test_config.properties 指向 mergeUniversalDebugAssets），
-    // 故挂在 debug 变体上：迁移测试只跑 universalDebug，release 包不会带上 schema。
+    // 合并进 Robolectric 的 assets（test_config.properties 指向 mergeArmsoloDebugAssets），
+    // 故挂在 debug 变体上：迁移测试只跑 armsoloDebug，release 包不会带上 schema。
     sourceSets {
         getByName("debug").assets.srcDir("$projectDir/schemas")
     }

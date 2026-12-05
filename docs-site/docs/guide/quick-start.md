@@ -5,7 +5,7 @@
 ## 系统要求
 
 - Android 8.0（API 26）及以上
-- arm64-v8a 或 x86_64 设备
+- arm64-v8a 设备
 
 ## 下载安装
 
@@ -13,19 +13,17 @@
 
 官网首页的「快速开始」提供三步安装指引和下载入口；手机端先点右上角菜单即可跳转。页面底部也可打开使用指南、快速上手与问题反馈入口，右上角的月亮或太阳按钮可切换明暗主题。
 
-从 [GitHub Releases](https://github.com/jieapi/aicode/releases/latest) 下载，三个包按设备选择：
+从 [GitHub Releases](https://github.com/jieapi/aicode/releases/latest) 下载。当前只发布 arm64-v8a 单架构包：
 
 | 包名 | 适用场景 |
 | --- | --- |
-| `armsolo` | 真机（arm64 设备），体积最小 |
-| `x86solo` | 模拟器、Chromebook（x86_64） |
-| `universal` | 通用包，同时含两种架构，体积较大 |
+| `aicode-arm64-<版本>.apk` | arm64 真机（绝大多数 Android 手机） |
 
-::: warning 架构要选对
-架构不匹配会导致内置容器无法运行。不确定时使用 `universal`。
+::: warning 仅支持 arm64 设备
+内置容器只含 arm64 镜像，x86_64 模拟器无法运行。
 :::
 
-推荐直接点击[文档站首页](/)的「下载 APK」，将通过加速镜像直接下载最新正式版的 `universal` 通用包（镜像不可用时自动回退至 GitHub 原链）。
+推荐直接点击[文档站首页](/)的「下载 APK」，将通过加速镜像直接下载最新正式版的 arm64 包（镜像不可用时自动回退至 GitHub 原链）。
 
 ## 1. 配置 AI 供应商
 
