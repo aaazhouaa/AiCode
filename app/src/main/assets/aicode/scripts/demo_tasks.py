@@ -676,23 +676,7 @@ def main():
                     }
                 ]
             },
-            "body": [
-                {
-                    "type": "Container",
-                    "style": "Warning",
-                    "cornerRadius": 8,
-                    "padding": [8, 12],
-                    "items": [
-                        {
-                            "type": "Row",
-                            "items": [
-                                {"type": "TextBlock", "text": f"⚡ 后台任务 ({task_count})", "weight": 1},
-                                {"type": "Badge", "text": "进行中", "style": "Warning"}
-                            ]
-                        }
-                    ]
-                },
-            ] + task_blocks + [
+            "body": task_blocks + [
                 {
                     "type": "Row",
                     "items": [
