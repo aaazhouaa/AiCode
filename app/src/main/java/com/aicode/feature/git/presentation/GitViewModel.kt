@@ -9,6 +9,8 @@ import com.aicode.R
 import com.aicode.core.util.FileLogger
 import com.aicode.core.util.LineDiff
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
+import com.aicode.feature.git.data.repository.GitGraphDisplayMode
+import com.aicode.feature.git.data.repository.GitGraphDisplayRepository
 import com.aicode.feature.git.domain.GitCommandFailureException
 import com.aicode.feature.git.domain.GitOutputTooLargeException
 import com.aicode.feature.git.domain.GitErrorMessage
@@ -37,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -57,7 +60,8 @@ class GitViewModel @Inject constructor(
     private val repository: GitRepository,
     @param:ApplicationContext private val context: Context,
     private val themeSettings: ThemeSettingsRepository,
-    private val agentWorkflow: AgentWorkflow
+    private val agentWorkflow: AgentWorkflow,
+    private val graphDisplayRepository: GitGraphDisplayRepository
 ) : ViewModel() {
 
     private companion object {
@@ -106,6 +110,8 @@ class GitViewModel @Inject constructor(
         val loadingCommit: String? = null,
         /** 正在分页加载更旧的提交（滚动到底触发）。不置 busy，避免阻塞写操作。 */
         val graphLoadingMore: Boolean = false,
+        /** 提交拓扑图显示方式：完整 / 紧凑 / 隐藏。 */
+        val graphDisplayMode: GitGraphDisplayMode = GitGraphDisplayMode.COMPACT,
         /** 全量分支/标签是否已加载（进入页面即后台拉取，不阻塞首屏；切 BRANCHES tab 时未完成则继续等）。 */
         val branchesLoaded: Boolean = false,
         /** 正在加载全量分支/标签。 */
@@ -133,7 +139,19 @@ class GitViewModel @Inject constructor(
     private val _state = MutableStateFlow(GitUiState())
     val state: StateFlow<GitUiState> = _state.asStateFlow()
 
-    init { refresh() }
+    init {
+        viewModelScope.launch {
+            graphDisplayRepository.modeFlow.collect { mode ->
+                _state.update { it.copy(graphDisplayMode = mode) }
+            }
+        }
+        refresh()
+    }
+
+    /** 切换提交拓扑图显示方式并持久化。 */
+    fun setGraphDisplayMode(mode: GitGraphDisplayMode) {
+        viewModelScope.launch { graphDisplayRepository.setMode(mode) }
+    }
 
     /** 仓库快照：并发拉取 status/graph/remote（+可选 identity）的结果。不含全量分支/标签——
      * 那些在 [refresh] 成功后异步拉取（[loadBranches]），避免阻塞首屏。

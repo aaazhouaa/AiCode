@@ -1443,6 +1443,9 @@
     <string name="git_reset_mixed">Mixed (Keep working tree, unstage)</string>
     <string name="git_reset_confirm">Reset current branch to commit %1$s?</string>
     <string name="git_search_commits_hint">Search commit message or author…</string>
+    <string name="git_graph_mode_full">Full commit graph</string>
+    <string name="git_graph_mode_compact">Compact commit graph</string>
+    <string name="git_graph_mode_hidden">Hide commit graph</string>
 
     <!-- Gitignore -->
     <string name="git_add_to_gitignore">Add to .gitignore</string>

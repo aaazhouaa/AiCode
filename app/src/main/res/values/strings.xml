@@ -1442,6 +1442,9 @@
     <string name="git_reset_mixed">Mixed（保留工作区，清空暂存区）</string>
     <string name="git_reset_confirm">确定将当前分支重置到提交 %1$s 吗？</string>
     <string name="git_search_commits_hint">搜索提交说明或作者…</string>
+    <string name="git_graph_mode_full">完整拓扑图</string>
+    <string name="git_graph_mode_compact">紧凑拓扑图</string>
+    <string name="git_graph_mode_hidden">隐藏拓扑图</string>
 
     <!-- Gitignore -->
     <string name="git_add_to_gitignore">添加到 .gitignore</string>

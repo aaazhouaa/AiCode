@@ -1,6 +1,7 @@
 package com.aicode.feature.git.presentation.component
 
 import android.content.ClipData
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +48,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -66,6 +69,7 @@ import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.GitLanePalette
 import com.aicode.core.theme.semanticColors
+import com.aicode.feature.git.data.repository.GitGraphDisplayMode
 import com.aicode.feature.git.domain.model.GitFileChange
 import com.aicode.feature.git.domain.model.GitGraph
 import com.aicode.feature.git.domain.model.GitGraphRef
@@ -75,7 +79,9 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Copy
+import compose.icons.feathericons.EyeOff
 import compose.icons.feathericons.GitBranch
+import compose.icons.feathericons.Minimize2
 import compose.icons.feathericons.Tag
 import compose.icons.feathericons.RotateCcw
 import compose.icons.feathericons.Search
@@ -87,9 +93,17 @@ import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.dialogTextFieldColors
 import kotlinx.coroutines.launch
 
+/** 紧凑模式下拓扑区最大宽度。 */
+private val COMPACT_GRAPH_MAX_WIDTH = 96.dp
+
+/** 压缩后泳道最小宽度，保证线条仍可分辨。 */
+private val MIN_LANE_WIDTH = 2.dp
+
 @Composable
 internal fun LogTab(
     graph: GitGraph,
+    graphDisplayMode: GitGraphDisplayMode,
+    onChangeGraphDisplayMode: (GitGraphDisplayMode) -> Unit,
     commitFiles: Map<String, List<GitFileChange>>,
     loadingCommit: String?,
     graphLoadingMore: Boolean,
@@ -128,9 +142,21 @@ internal fun LogTab(
     // 每个提交到其父提交的边列表（按提交索引分组），供 Canvas 绘制连线。
     val edgesByCommit = remember(graph) { groupEdgesByCommit(graph) }
     // Canvas 宽度：每个泳道一列，加左右内边距。线性历史（无分叉/合并）时收紧泳道宽度，
-    // 让出更多空间给提交信息；有分叉时每泳道 16dp。节点在泳道内自动居中，无需改绘制。
-    val laneWidth = if (graph.maxLane == 0) 10.dp else 16.dp
-    val canvasWidth = laneWidth * (graph.maxLane + 1) + Spacing.xs * 2
+    // 让出更多空间给提交信息；有分叉时每泳道 16dp。紧凑模式给拓扑区设宽度上限，
+    // 列多时等比压缩泳道，避免把提交信息挤出屏幕；隐藏模式不占宽。节点在泳道内自动居中，无需改绘制。
+    val naturalLaneWidth = if (graph.maxLane == 0) 10.dp else 16.dp
+    val naturalCanvasWidth = naturalLaneWidth * (graph.maxLane + 1) + Spacing.xs * 2
+    val graphVisible = searchQuery.isBlank() && graphDisplayMode != GitGraphDisplayMode.HIDDEN
+    val canvasWidth = when {
+        !graphVisible -> 0.dp
+        graphDisplayMode == GitGraphDisplayMode.COMPACT -> minOf(naturalCanvasWidth, COMPACT_GRAPH_MAX_WIDTH)
+        else -> naturalCanvasWidth
+    }
+    val laneWidth = if (canvasWidth > 0.dp) {
+        maxOf(MIN_LANE_WIDTH, (canvasWidth - Spacing.xs * 2) / (graph.maxLane + 1))
+    } else {
+        0.dp
+    }
     // 每行高度，用于计算连线纵向跨度（节点居中）。
     val rowHeight = 72.dp
     // 预拉取下一页：列表滑动至接近底部（剩余 20 项）且还有更多提交时提前发起后台拉取，消除滑到底部等待停顿。
@@ -167,7 +193,12 @@ internal fun LogTab(
                     }
                 } else null,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            GraphModeToggle(
+                current = graphDisplayMode,
+                onSelect = onChangeGraphDisplayMode
             )
         }
         SectionHeader(stringResource(R.string.git_commit_count, commits.size))
@@ -201,8 +232,8 @@ internal fun LogTab(
                         activeTopLanes = if (searchQuery.isBlank()) graph.activeTopLanes[c.hash].orEmpty() else emptyList(),
                         activeBottomLanes = if (searchQuery.isBlank()) graph.activeBottomLanes[c.hash].orEmpty() else emptyList(),
                         laneColors = laneColors,
-                        canvasWidth = if (searchQuery.isBlank()) canvasWidth else 0.dp,
-                        laneWidth = if (searchQuery.isBlank()) laneWidth else 0.dp,
+                        canvasWidth = canvasWidth,
+                        laneWidth = laneWidth,
                         rowHeight = rowHeight,
                         refs = graph.refs[c.hash].orEmpty(),
                         isTopTerminal = origIndex == 0,
@@ -266,6 +297,60 @@ internal fun LogTab(
     }
 }
 
+/** 拓扑图显示方式三档切换：完整 / 紧凑 / 隐藏，选中档高亮。 */
+@Composable
+private fun GraphModeToggle(
+    current: GitGraphDisplayMode,
+    onSelect: (GitGraphDisplayMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val options = listOf(
+        GitGraphDisplayMode.FULL to FeatherIcons.GitBranch,
+        GitGraphDisplayMode.COMPACT to FeatherIcons.Minimize2,
+        GitGraphDisplayMode.HIDDEN to FeatherIcons.EyeOff
+    )
+    Surface(
+        color = MaterialTheme.semanticColors.mutedSurface,
+        shape = RoundedCornerShape(Radius.pill),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            options.forEach { (mode, icon) ->
+                val selected = mode == current
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(Radius.pill))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                            else Color.Transparent
+                        )
+                        .clickable { onSelect(mode) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = stringResource(mode.labelRes()),
+                        modifier = Modifier.size(14.dp),
+                        tint = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@StringRes
+private fun GitGraphDisplayMode.labelRes(): Int = when (this) {
+    GitGraphDisplayMode.FULL -> R.string.git_graph_mode_full
+    GitGraphDisplayMode.COMPACT -> R.string.git_graph_mode_compact
+    GitGraphDisplayMode.HIDDEN -> R.string.git_graph_mode_hidden
+}
+
 @Composable
 private fun GraphCommitRow(
     commit: GraphCommit,
@@ -310,6 +395,7 @@ private fun GraphCommitRow(
                 modifier = Modifier
                     .width(canvasWidth)
                     .fillMaxHeight()
+                    .clipToBounds()
             )
             // 右侧提交信息。上下留白只作用于内容，Canvas 撑满整行保证泳道跨行连续。
             Column(

@@ -72,10 +72,11 @@ import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.dialogTextFieldColors
 import com.aicode.core.ui.FloatingTabBar
 import com.aicode.core.ui.FloatingTabItem
-import com.aicode.feature.settings.presentation.component.settingsPageBackground
+import com.aicode.feature.git.data.repository.GitGraphDisplayMode
 import com.aicode.feature.git.domain.model.GitStatus
 import com.aicode.feature.git.domain.model.GitTab
 import com.aicode.feature.git.presentation.GitViewModel
+import com.aicode.feature.settings.presentation.component.settingsPageBackground
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
 import compose.icons.feathericons.ArrowLeft
@@ -276,6 +277,8 @@ fun GitScreen(
                         )
                         GitTab.LOG -> LogTab(
                             graph = state.graph,
+                            graphDisplayMode = state.graphDisplayMode,
+                            onChangeGraphDisplayMode = viewModel::setGraphDisplayMode,
                             commitFiles = state.commitFiles,
                             loadingCommit = state.loadingCommit,
                             graphLoadingMore = state.graphLoadingMore,
