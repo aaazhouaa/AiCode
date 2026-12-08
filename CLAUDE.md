@@ -150,7 +150,7 @@ Tag 驱动发版，平时 `main` 上的提交不影响发布包。
 
 ## 发版
 
-**版本号唯一事实源是 Git Tag / Commit，无需手写。** `versionName` 由 `gitVersionName()` 解析（tag `v1.7.0` → `1.7.0`，非 Tag 提交 → `1.7.0-dev.N+<hash>`）；`versionCode` 由 `gitCommitCount()` 递增。
+**版本号唯一事实源是 Git Tag / Commit，无需手写。** `versionName` 由 `gitVersionName()` 取最近一个可达 tag 的 `x.y.z`（tag `v1.7.0`、`v1.7.0-rc1` 都得到 `1.7.0`，预发布后缀一律丢弃；未打 tag 的提交沿用最近 tag 版本，无 git 时取 `gradle.properties` 的 `aicode.fallbackVersionName`）；`versionCode` 由 `gitCommitCount()` 递增。
 
 ### 是否先发 RC
 

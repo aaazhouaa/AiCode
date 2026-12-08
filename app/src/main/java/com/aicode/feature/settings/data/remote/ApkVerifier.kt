@@ -108,8 +108,8 @@ class ApkVerifier @Inject constructor(
 /**
  * 更新包是否值得安装：versionCode 更高，或 versionCode 相同但 versionName 更高。
  *
- * 同一 commit 上先打 rc、后打正式 tag 时两者 versionCode 相等（versionCode = git 提交数），
- * 只比 versionCode 会把「rc 升正式版」误判成不更新。版本名缺失时无法证明更新，按不更新处理。
+ * versionName 只保留 x.y.z，RC 包与正式版同名；同一 commit 上两者 versionCode 也相等，
+ * 这种「版本号完全相同」的场景按不更新处理。版本名缺失时同样无法证明更新。
  */
 internal fun isNewerInstall(
     archiveCode: Long,

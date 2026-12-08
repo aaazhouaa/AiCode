@@ -19,40 +19,28 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
-// gitVersionName 从 git tag 动态解析，彻底解决“发版时手改 build.gradle.kts 与 tag 双向不同步”问题。
+// gitVersionName 从 git tag 取版本号，只保留 x.y.z 三段。
 // 规则：
-//   1. 若当前 commit 刚好有 tag（如 v1.7.0 或 v1.7.0-rc1），直接提取为 "1.7.0" 或 "1.7.0-rc1"；
-//   2. 若当前 commit 比上个 tag 多了 N 个提交（如 v1.7.0-2-g04bc2fa），提取为 "1.7.0-dev.2+g04bc2fa"；
-//   3. 若无 git 环境或报错，fallback 到默认版本号 "1.7.0-dev"。
+//   1. 取最近一个可达 tag（v1.7.0 或 v1.7.0-rc1 都算），只保留 x.y.z，RC 等预发布后缀一律丢弃；
+//   2. 没有 tag 的日常提交沿用最近 tag 的版本号，构建之间的区分交给 versionCode（提交数）；
+//   3. 无 git 环境或报错，fallback 到 gradle.properties 的 aicode.fallbackVersionName。
+// 不读 --dirty：未提交改动的标记会让 versionName 随工作区状态变化，进而让配置缓存每次改动后失效。
 // providers.exec 而非 Runtime.exec：配置缓存要求配置阶段的外部进程调用登记为 provider 输入，
 // 直接 fork 会让缓存条目被丢弃（external process started）。
-val gitDescribeOutput = providers.exec {
+val gitTagOutput = providers.exec {
     workingDir = rootProject.projectDir
-    commandLine("git", "describe", "--tags", "--always", "--dirty")
+    commandLine("git", "describe", "--tags", "--abbrev=0")
     isIgnoreExitValue = true
 }.standardOutput.asText
 
+val fallbackVersionName = providers.gradleProperty("aicode.fallbackVersionName").getOrElse("1.14.0")
+
 fun gitVersionName(): String = try {
-    val raw = gitDescribeOutput.get().trim()
-    if (raw.startsWith("v")) {
-        val version = raw.substring(1) // 去掉开头的 'v'
-        // 如 "1.7.0"、"1.7.0-rc1" 或 "1.7.0-2-g04bc2fa"
-        // 将 git describe 格式 "1.7.0-2-g04bc2fa" 转为规范语义化版本 "1.7.0-dev.2+g04bc2fa"
-        val devRegex = Regex("""^(\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+)?)-(\d+)-g([0-9a-f]+)(.*)$""")
-        val match = devRegex.matchEntire(version)
-        if (match != null) {
-            val (base, count, hash, dirty) = match.destructured
-            "$base-dev.$count+$hash$dirty"
-        } else {
-            version
-        }
-    } else if (raw.isNotEmpty()) {
-        "1.7.0-dev+$raw"
-    } else {
-        "1.7.0-dev"
-    }
+    // 非 v 前缀的 tag（如 release-1.2.3）不参与解析，走兜底值。
+    Regex("""^v(\d+\.\d+\.\d+)""").find(gitTagOutput.get().trim())?.groupValues?.get(1)
+        ?: fallbackVersionName
 } catch (e: Exception) {
-    "1.7.0-dev"
+    fallbackVersionName
 }
 
 // versionCode 从 git 提交数自动生成：随每次提交单调递增，无需手动维护，

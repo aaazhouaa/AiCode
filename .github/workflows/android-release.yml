@@ -45,7 +45,7 @@ jobs:
           set -e
           tag_ver="${GITHUB_REF_NAME#v}"            # 1.7.0 / 1.7.0-rc1 / ...
           echo "tag version (without v) = $tag_ver"
-          echo "✓ tag 将直接驱动应用 versionName ($tag_ver)"
+          echo "✓ tag 将驱动应用 versionName（仅取 x.y.z，RC 等后缀不进版本号）"
 
       # 校验 versionCode 单调递增：versionCode = git commit count，rebase/squash 改写历史
       # 可能让 commit count 变小，导致新版本 versionCode < 旧版本、升级判定失效。
