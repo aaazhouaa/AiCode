@@ -6,6 +6,8 @@ android {
     namespace = "com.termux.view"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
+    // 与 :app 一致：本容器默认 NDK 27 工具链残缺，指向已完整安装的 29.0.14206865。
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         minSdk = 26

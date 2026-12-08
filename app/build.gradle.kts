@@ -79,6 +79,9 @@ android {
     // 使用 36.0.0：本容器 aarch64 环境已将该版本 build-tools 替换为可执行的 ARM 二进制，
     // 而 35.x 未安装且官方包为 x86_64 不可执行。
     buildToolsVersion = "36.0.0"
+    // 本容器只完整安装了该版本 NDK（含 aarch64 host 的 llvm-strip 等工具）；
+    // 默认的 27.0 目录残缺，strip 任务会因找不到 llvm-strip 失败。
+    ndkVersion = "29.0.14206865"
 
     signingConfigs {
         create("release") {
