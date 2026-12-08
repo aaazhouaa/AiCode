@@ -653,10 +653,6 @@
     <string name="agent_compaction_failed">Compaction failed: %1$s</string>
     <string name="agent_model_not_selected">Not selected</string>
     <!-- About -->
-    <string name="about_version">Version</string>
-    <string name="about_github_repo">GitHub Repository</string>
-    <string name="about_star_prompt">Support AiCode</string>
-    <string name="about_star_prompt_desc">Star the project on GitHub</string>
     <string name="about_license">Open Source License</string>
     <string name="about_description">Universal AI Coding Agent for Android · Linux dev environment · Local &amp; remote SSH</string>
     <string name="about_check_update">Check for updates</string>
@@ -670,21 +666,7 @@
     <string name="about_ok">OK</string>
     <string name="about_parse_version_failed">Cannot parse the latest version number</string>
     <string name="about_network_error">Network error</string>
-    <string name="about_auto_check_update">Auto check for updates</string>
-    <string name="about_auto_check_update_desc">Check for new versions when the app opens</string>
-    <string name="about_update_channel">Update Channel</string>
-    <string name="update_channel_stable">Stable</string>
-    <string name="update_channel_stable_desc">Stable releases only</string>
-    <string name="update_channel_latest">Preview</string>
-    <string name="update_channel_latest_desc">Also detects pre-releases (RC)</string>
     <string name="about_no_changelog">No changelog available</string>
-    <string name="about_update_mirror">Download mirror</string>
-    <string name="about_update_mirror_desc">Speeds up update downloads; leave empty to use GitHub directly</string>
-    <string name="about_update_mirror_preset_cdn">gh-proxy CDN (default)</string>
-    <string name="about_update_mirror_preset_v6">gh-proxy preferred node</string>
-    <string name="about_update_mirror_preset_direct">GitHub direct</string>
-    <string name="about_update_mirror_invalid">Address must start with http:// or https://</string>
-    <string name="about_update_mirror_default">Restore default</string>
     <string name="about_update_download_install">Download &amp; install</string>
 
     <!-- Sponsor -->
@@ -701,11 +683,6 @@
     <string name="sponsor_open_link">Open link</string>
 
     <!-- Star Prompt -->
-    <string name="star_prompt_title">Enjoying AiCode?</string>
-    <string name="star_prompt_message">AiCode is free and open source. If it has been helpful in your workflow, please consider giving it a Star on GitHub so more developers can discover it.</string>
-    <string name="star_prompt_action_star">Star on GitHub</string>
-    <string name="star_prompt_action_later">Maybe later</string>
-    <string name="star_prompt_action_dismiss">Don\'t ask again</string>
     <string name="about_update_install">Install</string>
     <string name="about_update_browser">Download in browser</string>
     <string name="about_update_background">Continue in background</string>

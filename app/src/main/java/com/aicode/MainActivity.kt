@@ -161,9 +161,6 @@ import com.aicode.feature.settings.presentation.component.UpdateCheckDialog
 import com.aicode.feature.settings.presentation.component.decodeBackgroundBitmap
 import com.aicode.feature.settings.presentation.component.openUrl
 import com.aicode.feature.settings.presentation.component.settingsPageBackground
-import com.aicode.feature.starprompt.domain.StarPromptCoordinator
-import com.aicode.feature.starprompt.domain.StarPromptUiGate
-import com.aicode.feature.starprompt.presentation.StarPromptDialog
 import com.aicode.feature.terminal.domain.TerminalKeepaliveService
 import com.aicode.feature.terminal.presentation.TerminalViewModel
 import com.aicode.feature.terminal.presentation.component.TerminalScreen
@@ -219,9 +216,6 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var agreementRepository: com.aicode.feature.agreement.data.AgreementRepository
-
-    @Inject
-    lateinit var starPromptCoordinator: StarPromptCoordinator
 
     @Inject
     lateinit var browserManager: com.aicode.feature.agent.domain.tool.browser.BrowserManager
@@ -414,7 +408,6 @@ class MainActivity : ComponentActivity() {
                         AgreementGate(repository = agreementRepository) { agreementAccepted ->
                             AppNavigation(
                                 onboardingRepository = onboardingRepository,
-                                starPromptCoordinator = starPromptCoordinator,
                                 agreementAccepted = agreementAccepted,
                                 restoreSavedSession = savedInstanceState?.getLong(KEY_PROCESS_INSTANCE_ID) == AIEditorApp.processInstanceId,
                                 touchLockActive = touchLockActive,
@@ -639,7 +632,6 @@ private const val MAX_PANE_SPLIT = 0.7f
 @Composable
 fun AppNavigation(
     onboardingRepository: com.aicode.feature.onboarding.data.OnboardingRepository,
-    starPromptCoordinator: StarPromptCoordinator,
     agreementAccepted: Boolean,
     restoreSavedSession: Boolean,
     editorEditSessions: EditorEditSessionRegistry,
@@ -722,11 +714,6 @@ fun AppNavigation(
         val status = onboardingRepository.status()
         onboardingCoordinator.initialize(status ?: OnboardingStatus.IN_PROGRESS)
         onboardingChecked = true
-    }
-
-    // 自动检查更新：进入主页时异步检测（开关开启且每天最多一次，失败静默）
-    LaunchedEffect(agreementAccepted) {
-        if (agreementAccepted) settingsViewModel.checkUpdate(manual = false)
     }
 
     // 侧边栏打开时，系统返回键先收起侧边栏。
@@ -1306,7 +1293,6 @@ fun AppNavigation(
                             }
                         }
                     },
-                    onShowStarPrompt = { starPromptCoordinator.showManual() },
                     onboardingStep = onboardingUiState.step.takeIf { onboardingUiState.active },
                     onOnboardingModelAdded = {
                         if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG) {
@@ -1623,33 +1609,6 @@ fun AppNavigation(
                 settingsViewModel.dismissUpdateCheck()
             },
             onDownload = { settingsViewModel.downloadAndInstall() }
-        )
-    }
-
-    // 求 Star 弹窗（全局宿主：累计前台满 3 小时后触发，点击「下次一定」按 3/7/14 天推迟，仅在 AI 空闲且聊天主界面无抽屉/弹窗时展示）
-    val uiGate = StarPromptUiGate(
-        agreementAccepted = agreementAccepted,
-        onboardingActive = !onboardingChecked || onboardingUiState.active,
-        updateDialogVisible = updateDialogShowing,
-        pluginActionPending = pendingPluginAction != null,
-        activeSlotPageOpen = activeSlotPage != null,
-        drawerOpen = (!permanentDrawer && drawerState.isOpen) || rightDrawerState.isOpen,
-        touchLockActive = touchLockActive,
-        currentRoute = currentRoute
-    )
-    LaunchedEffect(uiGate) {
-        starPromptCoordinator.updateUiGate(uiGate)
-    }
-    val starPromptVisible by starPromptCoordinator.dialogVisible.collectAsStateWithLifecycle()
-    val starPromptManual by starPromptCoordinator.isManualPrompt.collectAsStateWithLifecycle()
-    if (starPromptVisible && uiGate.allowsPrompt(manual = starPromptManual)) {
-        StarPromptDialog(
-            onGoToStar = {
-                starPromptCoordinator.onGoToStar()
-                openUrl(context, StarPromptCoordinator.GITHUB_REPO_URL)
-            },
-            onSnooze = { starPromptCoordinator.onSnooze() },
-            onDismissForever = { starPromptCoordinator.onDismissForever() }
         )
     }
 
