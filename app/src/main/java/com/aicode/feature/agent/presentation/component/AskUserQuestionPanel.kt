@@ -1,6 +1,5 @@
 package com.aicode.feature.agent.presentation.component
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,12 +26,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +69,8 @@ fun AskUserQuestionPanel(
     question: PendingUserQuestion,
     onConfirm: (UserQuestionAnswer) -> Unit,
     onSkip: () -> Unit,
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {},
     forceCollapse: Boolean = false,
     sourceLabel: String? = null
 ) {
@@ -88,8 +86,6 @@ fun AskUserQuestionPanel(
             question.questions.forEachIndexed { idx, _ -> this[idx] = "" }
         }
     }
-    // 面板折叠状态：默认展开；多问题时长面板可收起，避免挡住 AI 输出
-    var expanded by remember(question.id) { mutableStateOf(true) }
     // 余额面板展开时同帧收起本面板，避免叠加顶开输入框
     val effectiveExpanded = expanded && !forceCollapse
 
@@ -102,16 +98,14 @@ fun AskUserQuestionPanel(
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier
-                .padding(Spacing.md)
-                .animateContentSize()
+            modifier = Modifier.padding(Spacing.md)
         ) {
             // 面板标题：点击折叠/展开
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Radius.sm))
-                    .clickable { expanded = !expanded },
+                    .clickable { onToggleExpanded() },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -137,8 +131,8 @@ fun AskUserQuestionPanel(
                 )
                 Spacer(Modifier.width(Spacing.xs))
                 ExpandableChevronIcon(
-                    expanded = expanded,
-                    contentDescription = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R.string.common_expand),
+                    expanded = effectiveExpanded,
+                    contentDescription = if (effectiveExpanded) stringResource(R.string.common_collapse_action) else stringResource(R.string.common_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     size = 18.dp
                 )

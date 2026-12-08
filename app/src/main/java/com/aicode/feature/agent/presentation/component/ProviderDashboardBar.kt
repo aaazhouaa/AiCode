@@ -33,11 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,21 +62,19 @@ import compose.icons.feathericons.ChevronUp
 fun ProviderDashboardBar(
     provider: AIProviderConfig,
     state: ProviderDashboardState,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
     onRefresh: () -> Unit,
     maxExpandedBodyHeight: Dp,
     modifier: Modifier = Modifier,
     forceCollapse: Boolean = false,
-    onRefreshByButton: () -> Unit = {},
-    onExpandedChange: (Boolean) -> Unit = {}
+    onRefreshByButton: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var isExpanded by rememberSaveable { mutableStateOf(false) }
 
-    // 弹窗/键盘叠加时同帧收起：用派生状态而不是 LaunchedEffect 异步改 isExpanded，
+    // 弹窗/键盘叠加时同帧收起：用派生状态而不是 LaunchedEffect 异步改展开态，
     // 否则弹窗先出现顶开布局、面板后折叠，中间产生空档闪屏。
-    val effectiveExpanded = isExpanded && !forceCollapse
-    // 上报展开状态给外层，供叠加面板联动折叠
-    LaunchedEffect(effectiveExpanded) { onExpandedChange(effectiveExpanded) }
+    val effectiveExpanded = expanded && !forceCollapse
 
     val cardBgColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
@@ -193,7 +186,7 @@ fun ProviderDashboardBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { isExpanded = !effectiveExpanded },
+                            .clickable { onToggleExpanded() },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(

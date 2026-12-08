@@ -32,6 +32,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aicode.core.theme.Spacing
+import com.aicode.feature.agent.domain.model.TodoItem
+import com.aicode.feature.agent.domain.model.TodoStatus
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
 import kotlinx.serialization.json.Json
@@ -58,6 +60,22 @@ internal data class ParsedTodoItem(
     val status: String,  // pending / in_progress / completed
     val priority: Int,
     val order: Int
+)
+
+/** 把会话当前待办数据转成卡片模型：todo 工具卡片用它实时展示最新清单，而不是调用时的快照。 */
+internal fun List<TodoItem>.toParsedTodoResult(): ParsedTodoResult = ParsedTodoResult(
+    total = size,
+    completed = count { it.status == TodoStatus.COMPLETED },
+    items = map { item ->
+        ParsedTodoItem(
+            id = item.id,
+            subject = item.subject,
+            description = item.description,
+            status = item.status.name.lowercase(),
+            priority = item.priority,
+            order = item.order
+        )
+    }
 )
 
 /** 从工具结果的 JSON 文本中解析出待办列表 */

@@ -61,6 +61,7 @@ import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.ChevronRotationStyle
 import com.aicode.core.ui.ContentWidth
 import com.aicode.core.ui.ExpandableChevronIcon
+import com.aicode.feature.agent.domain.model.TodoItem
 import com.aicode.feature.agent.presentation.AgentUIMessage
 import com.aicode.feature.agent.presentation.hasVisibleContent
 import com.aicode.feature.agent.presentation.MessageRole
@@ -249,6 +250,8 @@ internal fun AgentMessageItem(
     isChunkHeader: Boolean = true,
     /** 是否渲染本条消息自带的思考块。默认 true；整轮折叠把思考抽出为独立过程项时传 false，避免重复。 */
     reasoningVisible: Boolean = true,
+    /** 当前会话的最新待办清单：todo 工具卡片据此实时展示，而不是使用工具调用时的快照。 */
+    liveTodoItems: List<TodoItem> = emptyList(),
     /** 思考过程耗时（ms）：由上层记录的思考实际耗时。 */
     reasoningDurationMs: Long? = null,
     /** 是否为分块的末块（渲染操作行、底部圆角、与下一条列表 item 的间距）；非分块消息恒为 true。 */
@@ -362,7 +365,8 @@ internal fun AgentMessageItem(
                                     liveOutput = liveOutput,
                                     expandedOverride = toolExpandedOverride,
                                     onExpandedChange = onToolExpandedChange,
-                                    onToggle = onToolToggle
+                                    onToggle = onToolToggle,
+                                    liveTodoItems = liveTodoItems
                                 )
                             }
                         } else if (isUser) {
@@ -626,8 +630,17 @@ private fun BackgroundNotificationBar(message: AgentUIMessage) {
     val content = message.content
     val statuses = Regex("<status>(.*?)</status>")
         .findAll(content).map { it.groupValues.getOrNull(1)?.trim()?.lowercase() }.filterNotNull().toList()
+    // 用户插话已作为普通用户消息气泡单独显示，混入系统通知批次时不再列在提示条里。
+    val userMessageSummaries = Regex("<user-message>[\\s\\S]*?</user-message>")
+        .findAll(content)
+        .mapNotNull { block ->
+            Regex("<summary>(.*?)</summary>").find(block.value)?.groupValues?.getOrNull(1)?.trim()
+        }
+        .toSet()
     val summaries = Regex("<summary>(.*?)</summary>")
-        .findAll(content).map { it.groupValues.getOrNull(1)?.trim() }.filterNotNull().toList()
+        .findAll(content).map { it.groupValues.getOrNull(1)?.trim() }.filterNotNull()
+        .filterNot { it in userMessageSummaries }
+        .toList()
     val dotColor = when {
         // status 为 message 的是代理间消息（非失败），用主色；其余非 completed 视为失败。
         statuses.any { it != "completed" && it != "message" } -> MaterialTheme.colorScheme.error

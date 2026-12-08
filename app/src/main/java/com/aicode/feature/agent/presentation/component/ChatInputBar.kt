@@ -149,6 +149,12 @@ private val INPUT_FIELD_MAX_HEIGHT = 140.dp
  */
 private val INPUT_FIELD_CONTENT_PADDING = 16.dp
 
+/**
+ * 输入框上方可折叠面板的唯一展开目标：同一时刻最多只有一个面板展开，
+ * 展开其中一个会收起其余面板。
+ */
+internal enum class InputPanel { NONE, QUEUE, TODO, DASHBOARD, PERMISSION, QUESTION, PLAN }
+
 @Composable
 internal fun ChatInputBar(
     value: String,
@@ -198,11 +204,10 @@ internal fun ChatInputBar(
     dashboardState: ProviderDashboardState = ProviderDashboardState.Idle,
     onRefreshDashboard: () -> Unit = {},
     onRefreshDashboardByButton: () -> Unit = {},
-    onDashboardExpandedChange: (Boolean) -> Unit = {},
     todoItems: List<TodoItem> = emptyList(),
-    sessionId: String = "",
-    onTodoExpandedChange: (Boolean) -> Unit = {},
-    forceCollapseDashboard: Boolean = false,
+    forceCollapsePanels: Boolean = false,
+    expandedPanel: InputPanel = InputPanel.NONE,
+    onTogglePanel: (InputPanel) -> Unit = {},
     /** 消息列表正在滚动时内容区淡出到 40%，停止滚动恢复；用于长列表阅读时降低底部干扰（同 git 页 tab 栏）。 */
     isScrolling: Boolean = false,
     forceOpenModelSheet: Boolean = false,
@@ -445,8 +450,9 @@ internal fun ChatInputBar(
             if (queuedRequests.isNotEmpty()) {
                 QueuedRequestPanel(
                     queuedRequests = queuedRequests,
-                    sessionId = sessionId,
-                    forceCollapse = forceCollapseDashboard,
+                    expanded = expandedPanel == InputPanel.QUEUE,
+                    onToggleExpanded = { onTogglePanel(InputPanel.QUEUE) },
+                    forceCollapse = forceCollapsePanels,
                     isStopping = isStoppingPreviousRun,
                     onRemoveQueued = onRemoveQueued,
                     onMoveQueued = onMoveQueued,
@@ -458,9 +464,9 @@ internal fun ChatInputBar(
             if (todoItems.isNotEmpty()) {
                 TodoDashboardBar(
                     items = todoItems,
-                    sessionId = sessionId,
-                    forceCollapse = forceCollapseDashboard,
-                    onExpandedChange = onTodoExpandedChange
+                    expanded = expandedPanel == InputPanel.TODO,
+                    onToggleExpanded = { onTogglePanel(InputPanel.TODO) },
+                    forceCollapse = forceCollapsePanels
                 )
             }
 
@@ -468,11 +474,12 @@ internal fun ChatInputBar(
                 ProviderDashboardBar(
                     provider = activeProvider,
                     state = dashboardState,
+                    expanded = expandedPanel == InputPanel.DASHBOARD,
+                    onToggleExpanded = { onTogglePanel(InputPanel.DASHBOARD) },
+                    forceCollapse = forceCollapsePanels,
                     onRefresh = onRefreshDashboard,
                     onRefreshByButton = onRefreshDashboardByButton,
-                    onExpandedChange = onDashboardExpandedChange,
-                    maxExpandedBodyHeight = dashboardBodyMaxHeight,
-                    forceCollapse = forceCollapseDashboard
+                    maxExpandedBodyHeight = dashboardBodyMaxHeight
                 )
             }
 
@@ -647,7 +654,7 @@ internal fun ChatInputBar(
                         }
                     }
                     UploadIconButton(
-                        enabled = !isBusy,
+                        enabled = true,
                         icon = FeatherIcons.Plus,
                         iconKey = "chat.add",
                         contentDescription = stringResource(R.string.chat_add_attachment),
@@ -662,8 +669,8 @@ internal fun ChatInputBar(
 
     if (showAttachmentSheet) {
         AttachmentSheet(
-            canUploadFiles = canUploadFiles && !isBusy,
-            canUploadImages = canUploadImages && !isBusy,
+            canUploadFiles = canUploadFiles,
+            canUploadImages = canUploadImages,
             onUploadFile = {
                 showAttachmentSheet = false
                 onUploadFile()
@@ -921,11 +928,11 @@ internal fun ToolPermissionPanel(
     onChoice: (PermissionChoice) -> Unit,
     modifier: Modifier = Modifier,
     sessionTitle: String = "",
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {},
     forceCollapse: Boolean = false,
     isScrolling: Boolean = false
 ) {
-    var expanded by remember { mutableStateOf(true) }
-    // 余额面板展开时同帧收起本面板，避免叠加
     val effectiveExpanded = expanded && !forceCollapse
 
     // 滚动弱化：用户上下滑动列表时，悬浮授权弹窗跟随淡化为 40%，避免遮挡用户查看背后消息；停止滑动后平滑恢复
@@ -952,7 +959,7 @@ internal fun ToolPermissionPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Radius.sm))
-                    .clickable { expanded = !expanded },
+                    .clickable { onToggleExpanded() },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -1018,7 +1025,7 @@ internal fun ToolPermissionPanel(
                     }
                 }
                 IconButton(
-                    onClick = { expanded = !expanded },
+                    onClick = onToggleExpanded,
                     modifier = Modifier.size(28.dp)
                 ) {
                     ExpandableChevronIcon(
@@ -1223,11 +1230,11 @@ internal fun PlanApprovalPanel(
     state: PlanApprovalRequest,
     onApprove: () -> Unit,
     onRefine: () -> Unit,
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {},
     forceCollapse: Boolean = false,
     sessionTitle: String = ""
 ) {
-    var expanded by remember { mutableStateOf(true) }
-    // 余额面板展开时同帧收起本面板，避免叠加顶开输入框
     val effectiveExpanded = expanded && !forceCollapse
 
     Surface(
@@ -1243,7 +1250,7 @@ internal fun PlanApprovalPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Radius.sm))
-                    .clickable { expanded = !expanded },
+                    .clickable { onToggleExpanded() },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(

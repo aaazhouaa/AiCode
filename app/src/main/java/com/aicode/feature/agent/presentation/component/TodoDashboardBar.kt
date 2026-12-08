@@ -26,11 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,20 +55,14 @@ import compose.icons.feathericons.ChevronUp
 @Composable
 fun TodoDashboardBar(
     items: List<TodoItem>,
-    sessionId: String,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
     modifier: Modifier = Modifier,
-    forceCollapse: Boolean = false,
-    onExpandedChange: (Boolean) -> Unit = {}
+    forceCollapse: Boolean = false
 ) {
     if (items.isEmpty()) return
 
-    // 按会话隔离记忆展开状态，新会话默认收起
-    var isExpanded by rememberSaveable(sessionId) { mutableStateOf(false) }
-    val effectiveExpanded = isExpanded && !forceCollapse
-
-    LaunchedEffect(effectiveExpanded) {
-        onExpandedChange(effectiveExpanded)
-    }
+    val effectiveExpanded = expanded && !forceCollapse
 
     val totalCount = items.size
     val completedCount = items.count { it.status == TodoStatus.COMPLETED }
@@ -100,7 +89,7 @@ fun TodoDashboardBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Radius.sm))
-                    .clickable { isExpanded = !isExpanded }
+                    .clickable { onToggleExpanded() }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

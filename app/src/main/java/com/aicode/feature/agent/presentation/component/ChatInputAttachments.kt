@@ -46,7 +46,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,7 +91,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun QueuedRequestPanel(
     queuedRequests: List<QueuedRequest>,
-    sessionId: String,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
     forceCollapse: Boolean = false,
     isStopping: Boolean = false,
     onRemoveQueued: (String) -> Unit,
@@ -100,9 +100,8 @@ internal fun QueuedRequestPanel(
     onEditQueued: (QueuedRequest) -> Unit,
     onInterjectQueued: (String) -> Unit
 ) {
-    // 按会话记忆展开状态，默认展开；弹窗/键盘叠加时联动强制收起（同待办面板）。
-    var isExpanded by rememberSaveable(sessionId) { mutableStateOf(true) }
-    val effectiveExpanded = isExpanded && !forceCollapse
+    // 弹窗/键盘叠加时联动强制收起；展开的始终只有这一个面板。
+    val effectiveExpanded = expanded && !forceCollapse
     // 拖拽中读取最新队列与回调：pointerInput 只在 key 变化时重启，用 rememberUpdatedState 避免捕获陈旧值。
     val currentQueue by rememberUpdatedState(queuedRequests)
     val moveQueued by rememberUpdatedState(onMoveQueued)
@@ -129,7 +128,7 @@ internal fun QueuedRequestPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Radius.sm))
-                    .clickable { isExpanded = !isExpanded }
+                    .clickable { onToggleExpanded() }
                     .padding(horizontal = Spacing.md, vertical = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {

@@ -820,6 +820,16 @@ fun AIChatPanel(
     val hasPendingUserQuestion = pendingQuestion != null || activeExternalPendingQuestion != null
     val currentTodoItems by viewModel.currentSessionTodoItems.collectAsStateWithLifecycle()
     val queuedRequests by viewModel.queuedRequests.collectAsStateWithLifecycle()
+    val planApproval by viewModel.pendingPlanApproval.collectAsStateWithLifecycle()
+    val questionPanelState = activeExternalPendingQuestion?.let { pending ->
+        QuestionPanelState(
+            question = pending.toPendingUserQuestion(),
+            sourceLabel = pending.pluginName,
+            external = true
+        )
+    } ?: pendingQuestion?.let { question ->
+        QuestionPanelState(question = question, sourceLabel = null, external = false)
+    }
     val isCancelling by viewModel.isCancelling.collectAsStateWithLifecycle()
     val targetRewindMessageId by viewModel.targetRewindMessageId.collectAsStateWithLifecycle()
     val rewindConflicts by viewModel.rewindConflicts.collectAsStateWithLifecycle()
@@ -1040,16 +1050,45 @@ fun AIChatPanel(
     // 键盘弹出时收起面板，避免输入框被挤压
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
     val imeVisible = imeBottomPx > 0
-
-    // 余额/待办面板展开状态：展开时叠加面板联动折叠，避免输入框被双重顶开
-    var dashboardExpanded by rememberSaveable { mutableStateOf(false) }
-    var todoExpanded by rememberSaveable { mutableStateOf(false) }
-    // ProviderDashboardBar 仅在有面板脚本的 provider 下渲染（见 ChatInputBar）。无该栏时
-    // dashboardExpanded 可能残留 true：面板曾展开后随 provider 切换/脚本移除而卸载，LaunchedEffect
-    // 上报链路中断无法复位，直接拿它做 forceCollapse 会把授权/询问/计划面板永久压成收起态。
-    // 故叠加可见性，只在面板当前可见且展开时才折叠叠加面板。
     val dashboardBarVisible = activeProvider?.dashboardScriptPath?.isNotBlank() == true
-    val dashboardCollapseActive = (dashboardExpanded && dashboardBarVisible) || (todoExpanded && currentTodoItems.isNotEmpty())
+
+    // 输入框上方所有可折叠面板共用同一个展开目标：同一时刻最多展开一个，
+    // 展开其中一个会收起其余面板。键盘弹起时统一临时收起，隐藏后恢复之前展开的那个。
+    var expandedPanel by rememberSaveable { mutableStateOf(InputPanel.NONE) }
+    val togglePanel: (InputPanel) -> Unit = { panel ->
+        // 键盘弹起时面板被统一临时收起：此时点击只切换目标面板，
+        // 不要因为逻辑上已展开而把它置空，否则点击看起来毫无反应。
+        expandedPanel = if (expandedPanel == panel && !imeVisible) InputPanel.NONE else panel
+    }
+    // 切换会话后不把上一会话的面板展开态带过来。
+    LaunchedEffect(currentSessionId) { expandedPanel = InputPanel.NONE }
+    // 提问 / 授权 / 计划面板出现时默认展开并收起其它面板；回答或消失后复位。
+    LaunchedEffect(questionPanelState?.question?.id) {
+        if (questionPanelState != null) expandedPanel = InputPanel.QUESTION
+        else if (expandedPanel == InputPanel.QUESTION) expandedPanel = InputPanel.NONE
+    }
+    LaunchedEffect(planApproval?.id) {
+        if (planApproval != null) expandedPanel = InputPanel.PLAN
+        else if (expandedPanel == InputPanel.PLAN) expandedPanel = InputPanel.NONE
+    }
+    LaunchedEffect(pendingPermission?.id) {
+        if (pendingPermission != null) expandedPanel = InputPanel.PERMISSION
+        else if (expandedPanel == InputPanel.PERMISSION) expandedPanel = InputPanel.NONE
+    }
+    // 待发送队列仅在当前没有其它面板展开时默认展开；队列清空后复位。
+    LaunchedEffect(queuedRequests.isNotEmpty()) {
+        if (queuedRequests.isNotEmpty()) {
+            if (expandedPanel == InputPanel.NONE) expandedPanel = InputPanel.QUEUE
+        } else if (expandedPanel == InputPanel.QUEUE) {
+            expandedPanel = InputPanel.NONE
+        }
+    }
+    LaunchedEffect(currentTodoItems.isEmpty()) {
+        if (currentTodoItems.isEmpty() && expandedPanel == InputPanel.TODO) expandedPanel = InputPanel.NONE
+    }
+    LaunchedEffect(dashboardBarVisible) {
+        if (!dashboardBarVisible && expandedPanel == InputPanel.DASHBOARD) expandedPanel = InputPanel.NONE
+    }
 
     fun buildDashboardContext(
         lastInput: Int = 0,
@@ -1738,6 +1777,7 @@ fun AIChatPanel(
                     isChunkHeader = item.isChunkHeader,
                     isChunkFooter = item.isChunkFooter,
                     reasoningVisible = item.reasoningVisible,
+                    liveTodoItems = currentTodoItems,
                     contentPadding = if (item.groupMember) ToolGroupMemberPadding else PaddingValues(0.dp),
                     onRewindClick = { viewModel.openRewindMenu(it) },
                     onMoreClick = { messageForMenu = it },
@@ -2007,15 +2047,6 @@ fun AIChatPanel(
                 lastUploadingCount?.let { UploadingBanner(count = it) }
             }
 
-            val questionPanelState = activeExternalPendingQuestion?.let { pending ->
-                QuestionPanelState(
-                    question = pending.toPendingUserQuestion(),
-                    sourceLabel = pending.pluginName,
-                    external = true
-                )
-            } ?: pendingQuestion?.let { question ->
-                QuestionPanelState(question = question, sourceLabel = null, external = false)
-            }
             val questionForPanel = rememberLastNonNull(questionPanelState)
             AnimatedVisibility(
                 visible = questionPanelState != null,
@@ -2046,12 +2077,13 @@ fun AIChatPanel(
                             }
                             Unit
                         },
-                        forceCollapse = dashboardCollapseActive
+                        forceCollapse = imeVisible,
+                        expanded = expandedPanel == InputPanel.QUESTION,
+                        onToggleExpanded = { togglePanel(InputPanel.QUESTION) }
                     )
                 }
             }
 
-            val planApproval by viewModel.pendingPlanApproval.collectAsStateWithLifecycle()
             val planForPanel = rememberLastNonNull(planApproval)
             AnimatedVisibility(
                 visible = planApproval != null,
@@ -2066,7 +2098,9 @@ fun AIChatPanel(
                         state = state,
                         onApprove = { viewModel.approvePlanAndBuild(state.id) },
                         onRefine = { viewModel.refinePlan(state.id) },
-                        forceCollapse = dashboardCollapseActive,
+                        forceCollapse = imeVisible,
+                        expanded = expandedPanel == InputPanel.PLAN,
+                        onToggleExpanded = { togglePanel(InputPanel.PLAN) },
                         sessionTitle = planApprovalSessionTitle
                     )
                 }
@@ -2121,10 +2155,9 @@ fun AIChatPanel(
                 onInterjectQueued = { viewModel.interjectQueuedRequest(it) },
                 dashboardState = currentDashboardState,
                 todoItems = currentTodoItems,
-                sessionId = currentSessionId.orEmpty(),
-                onTodoExpandedChange = { todoExpanded = it },
-                forceCollapseDashboard = pendingPermission != null || hasPendingUserQuestion || planApproval != null || imeVisible,
-                onDashboardExpandedChange = { dashboardExpanded = it },
+                expandedPanel = expandedPanel,
+                onTogglePanel = togglePanel,
+                forceCollapsePanels = imeVisible,
                 onRefreshDashboard = {
                     activeProvider?.let {
                         val context = buildDashboardContext(refreshReason = "manual")
@@ -2182,7 +2215,9 @@ fun AIChatPanel(
                         request = request,
                         onChoice = { choice -> viewModel.resolveToolPermission(request.id, choice) },
                         sessionTitle = pendingPermissionSessionTitle,
-                        forceCollapse = dashboardCollapseActive,
+                        forceCollapse = imeVisible,
+                        expanded = expandedPanel == InputPanel.PERMISSION,
+                        onToggleExpanded = { togglePanel(InputPanel.PERMISSION) },
                         isScrolling = listState.isScrollInProgress
                     )
                 }

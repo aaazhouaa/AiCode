@@ -704,16 +704,33 @@ class AgentRunManager @Inject constructor(
             val queue = all[sessionId] ?: return@update all
             all + (sessionId to queue.filterNot { queued -> queued.id == id })
         }
-        deliverSystemEvent(
-            sessionId,
-            PendingNotification(
-                kind = AgentNotificationKind.USER_MESSAGE,
-                sourceId = sessionId,
-                title = "",
-                outcome = NotificationOutcome.COMPLETED,
-                message = req.request
+        // 先把消息作为普通用户消息落库显示气泡（只展示、不进模型历史，避免与通知重复），
+        // 再按通知通道送达 AI：忙碌时搭车注入本轮工具结果，空闲时作为新一轮用户消息发送。
+        scope.launch {
+            val msgId = UUID.randomUUID().toString()
+            messagePersistenceUseCase.persist(
+                sessionId,
+                MessageRole.USER,
+                req.request,
+                id = msgId,
+                attachments = req.inputAttachments,
+                isContextExcluded = true
             )
-        )
+            messagePersistenceUseCase.invalidateHistory(sessionId)
+            sessionUseCase.touch(sessionId, messagePersistenceUseCase.nextTimestamp())
+            checkpointManager.createCheckpoint(sessionId, msgId, req.request)
+            deliverSystemEvent(
+                sessionId,
+                PendingNotification(
+                    kind = AgentNotificationKind.USER_MESSAGE,
+                    sourceId = sessionId,
+                    title = "",
+                    outcome = NotificationOutcome.COMPLETED,
+                    message = req.request,
+                    persistedMessageId = msgId
+                )
+            )
+        }
     }
 
     private fun processNextInQueue(sessionId: String) = synchronized(sessionJobs) {
@@ -1673,6 +1690,17 @@ class AgentRunManager @Inject constructor(
         if (notificationSeqs.isNotEmpty() && agentNotificationCenter.peek(sessionId).none { it.seq in notificationSeqs }) {
             return@launch
         }
+        val pendingNotificationItems = if (notificationSeqs.isEmpty()) emptyList()
+        else agentNotificationCenter.peek(sessionId).filter { it.seq in notificationSeqs }
+        // 用户插话已提前落库显示气泡的批次：先不重复落库；若本轮结束时才作为新一轮用户消息送达，
+        // 则把这些气泡原 id 重新落库（时间戳移到本轮末尾），让它们按正常顺序进入后续模型历史。
+        val prePersistedUserMessages = pendingNotificationItems
+            .takeIf { items ->
+                items.isNotEmpty() && items.all {
+                    it.kind == AgentNotificationKind.USER_MESSAGE && !it.persistedMessageId.isNullOrBlank()
+                }
+            }
+            .orEmpty()
         if (currentSession != null && (currentSession.providerId.isNullOrBlank() || currentSession.model.isNullOrBlank())) {
             val (providerId, model) = effectiveRoomModel(currentSession)
             if (!providerId.isNullOrBlank() && !model.isNullOrBlank()) {
@@ -1715,7 +1743,7 @@ class AgentRunManager @Inject constructor(
             )
             val isFirst = history.isEmpty()
 
-            val userMsgId = UUID.randomUUID().toString()
+            val userMsgId = prePersistedUserMessages.firstOrNull()?.persistedMessageId ?: UUID.randomUUID().toString()
             if (!persistUserMessage) {
                 // 目标续跑等内部轮次：不落库、不建检查点。
             } else if (!isAutoTrigger) {
@@ -1725,13 +1753,29 @@ class AgentRunManager @Inject constructor(
                     )
                 } else {
                     withContext(kotlinx.coroutines.NonCancellable) {
-                        messagePersistenceUseCase.persist(
-                            sessionId, MessageRole.USER, request, id = userMsgId, attachments = inputAttachments
-                        )
+                        if (prePersistedUserMessages.isEmpty()) {
+                            messagePersistenceUseCase.persist(
+                                sessionId, MessageRole.USER, request, id = userMsgId, attachments = inputAttachments
+                            )
+                        } else {
+                            // 重新落库到本轮末尾，保留原 id 与附件，后续轮次按正常用户消息回放。
+                            prePersistedUserMessages.forEach { item ->
+                                val id = item.persistedMessageId ?: return@forEach
+                                messagePersistenceUseCase.persist(
+                                    sessionId,
+                                    MessageRole.USER,
+                                    item.message.orEmpty(),
+                                    id = id,
+                                    attachments = messagePersistenceUseCase.attachmentsOf(id)
+                                )
+                            }
+                        }
                         agentNotificationCenter.ack(sessionId, notificationSeqs)
                     }
                 }
-                checkpointManager.createCheckpoint(sessionId, userMsgId, request)
+                if (prePersistedUserMessages.isEmpty()) {
+                    checkpointManager.createCheckpoint(sessionId, userMsgId, request)
+                }
                 if (isFirst && !skipTitleUpdate) {
                     sessionUseCase.updateTitle(sessionId, sessionUseCase.deriveTitle(request))
                     pendingTitleRequest = {

@@ -113,6 +113,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.aicode.R
+import com.aicode.feature.agent.domain.model.TodoItem
 
 internal val DiffAddBg: Color
     @Composable get() = MaterialTheme.semanticColors.diffAddBg
@@ -155,7 +156,9 @@ internal fun ToolMessageBody(
     liveOutput: String? = null,
     expandedOverride: Boolean? = null,
     onExpandedChange: ((Boolean) -> Unit)? = null,
-    onToggle: (() -> Unit)? = null
+    onToggle: (() -> Unit)? = null,
+    /** 当前会话的最新待办清单：todo 工具卡片不再用调用时的快照，而是实时反映这份数据。 */
+    liveTodoItems: List<TodoItem> = emptyList()
 ) {
     val streaming = liveOutput != null
     val running = message.isToolRunning(liveOutput)
@@ -199,7 +202,12 @@ internal fun ToolMessageBody(
         }
     }
     val edit = metadata?.edit
-    val todoData = metadata?.todo
+    val liveTodoResult = remember(liveTodoItems) { liveTodoItems.toParsedTodoResult() }
+    val todoData = if (message.toolName == "todo" && !running && !message.isError) {
+        liveTodoResult
+    } else {
+        metadata?.todo
+    }
     val argHint = argumentMetadata?.hint
     val notifications = metadata?.notifications.orEmpty()
 
@@ -363,14 +371,14 @@ internal fun ToolMessageBody(
                 // 详情任务跟随 AnimatedVisibility 的内容生命周期，收起时保留至退出动画结束。
                 val details by key(
                     message.id, message.content, message.toolArgs, message.toolName,
-                    message.isError, running
+                    message.isError, running, todoData
                 ) {
                     produceState<ToolMessageDetails?>(initialValue = null, key1 = metadata) {
                         val prepared = metadata ?: return@produceState
                         value = withContext(Dispatchers.Default) {
                             val webSearch = prepared.webSearch
                             val plain = prepared.edit == null &&
-                                prepared.todo?.items.isNullOrEmpty() && webSearch == null &&
+                                todoData?.items.isNullOrEmpty() == true && webSearch == null &&
                                 prepared.askUser == null
                             ToolMessageDetails(
                                 args = if (plain) formatToolArgs(message.toolArgs) else null,
@@ -485,6 +493,9 @@ internal fun parseToolNotifications(raw: String): List<ToolNotificationInfo> {
         ?: return emptyList()
     return array.mapNotNull { element ->
         val obj = element as? JsonObject ?: return@mapNotNull null
+        val kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull
+        // 用户插话已作为普通用户消息气泡显示，工具行不再重复提示。
+        if (kind == "user_message") return@mapNotNull null
         val summary = (obj["summary"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             ?: return@mapNotNull null
         val status = (obj["status"] as? JsonPrimitive)?.contentOrNull

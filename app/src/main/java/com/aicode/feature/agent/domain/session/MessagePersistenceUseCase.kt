@@ -152,6 +152,10 @@ class MessagePersistenceUseCase @Inject constructor(
         agentMessageDao.updateMessageContent(messageId, sanitizeContent(newContent))
     }
 
+    /** 读取某条已落库消息的附件列表（用于把提前落库的用户消息重新作为本轮用户消息送达）。 */
+    suspend fun attachmentsOf(messageId: String): List<AgentAttachment> =
+        agentMessageDao.getMessageById(messageId)?.toUIMessage()?.attachments.orEmpty()
+
     /** 清掉指定消息的 thinking 快照（签名校验失败后的降级恢复），并让历史缓存失效。 */
     suspend fun clearThinkingSnapshots(sessionId: String, ids: List<String>) {
         if (ids.isEmpty()) return
