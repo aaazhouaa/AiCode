@@ -26,12 +26,14 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,8 +88,16 @@ fun AskUserQuestionPanel(
             question.questions.forEachIndexed { idx, _ -> this[idx] = "" }
         }
     }
+    // 「其他」输入框持有焦点时键盘弹起属于本面板自身输入，不能再强制收起面板，
+    // 否则输入框随面板卸载、焦点丢失会连带把键盘收起。
+    val focusedCustomInputs = remember(question.id) { mutableStateMapOf<Int, Boolean>() }
+    // 输入框随面板卸载时不保证回调失焦事件，折叠时主动清空，避免残留的 true 阻止后续收起。
+    LaunchedEffect(expanded) {
+        if (!expanded) focusedCustomInputs.clear()
+    }
+    val hasFocusedCustomInput = focusedCustomInputs.values.any { it }
     // 余额面板展开时同帧收起本面板，避免叠加顶开输入框
-    val effectiveExpanded = expanded && !forceCollapse
+    val effectiveExpanded = expanded && !(forceCollapse && !hasFocusedCustomInput)
 
     Surface(
         modifier = Modifier
@@ -159,7 +169,8 @@ fun AskUserQuestionPanel(
                             onSelectionChanged = { newSelection ->
                                 selectedMap[idx] = newSelection.toMutableList() as MutableList<String>
                             },
-                            onCustomTextChanged = { customTexts[idx] = it }
+                            onCustomTextChanged = { customTexts[idx] = it },
+                            onCustomInputFocusChanged = { focused -> focusedCustomInputs[idx] = focused }
                         )
                     }
                 }
@@ -206,7 +217,8 @@ private fun QuestionCard(
     selected: List<String>,
     customText: String,
     onSelectionChanged: (List<String>) -> Unit,
-    onCustomTextChanged: (String) -> Unit
+    onCustomTextChanged: (String) -> Unit,
+    onCustomInputFocusChanged: (Boolean) -> Unit
 ) {
     Column {
         // 标题行：header 标签 + 问题文本
@@ -305,7 +317,8 @@ private fun QuestionCard(
                     placeholder = stringResource(R.string.ask_input_hint),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 28.dp),
+                        .padding(start = 28.dp)
+                        .onFocusChanged { onCustomInputFocusChanged(it.isFocused) },
                     textStyle = MaterialTheme.typography.bodySmall,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
