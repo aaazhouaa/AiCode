@@ -63,6 +63,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.R
 import com.aicode.core.theme.Radius
@@ -133,17 +135,6 @@ fun GitScreen(
                 branchesListState.isScrollInProgress ||
                 logListState.isScrollInProgress
         }
-    }
-
-    // diff 视图：独立全屏页，不进入下方 GitScreen 的 Scaffold，避免双层顶栏。
-    if (state.diffVisible) {
-        DiffViewerScreen(
-            diffData = state.diffData,
-            filePath = state.diffPath,
-            onBack = { viewModel.clearDiff() },
-            onOpenInEditor = onOpenFile
-        )
-        return
     }
 
     Scaffold(
@@ -380,6 +371,22 @@ fun GitScreen(
         onGenerateAiMessage = viewModel::generateCommitMessage,
         onCommit = viewModel::commit
     )
+
+    // 差异页用全屏 Dialog 覆盖而不是替换整个 GitScreen：提交详情弹层保持挂载，
+    // 返回后不会重新弹出，手动展开的全屏状态与滚动位置也不丢。
+    if (state.diffVisible) {
+        Dialog(
+            onDismissRequest = { viewModel.clearDiff() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            DiffViewerScreen(
+                diffData = state.diffData,
+                filePath = state.diffPath,
+                onBack = { viewModel.clearDiff() },
+                onOpenInEditor = onOpenFile
+            )
+        }
+    }
 }
 
 /**
