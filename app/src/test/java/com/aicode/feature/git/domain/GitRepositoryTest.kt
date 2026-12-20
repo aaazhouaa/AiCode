@@ -219,6 +219,44 @@ class GitRepositoryTest {
         assertEquals(listOf(GitFileChange("a b.txt", "M", staged = false)), status.unstaged)
     }
 
+    @Test
+    fun status_parsesStagedAndUnstagedLineStats() = runTest {
+        val engine = mockk<CommandEngine>()
+        coEvery { engine.runCommandSyncUnbounded(any(), any(), any()) } returns CommandResult(
+            "## main\n" +
+                "MM app/src/X.kt\n" +
+                "A  src/New.kt\n" +
+                " M src/Main.kt\n" +
+                "\u001e" +
+                "\u001e" +
+                "5\t1\tapp/src/X.kt\n" +
+                "20\t0\tsrc/New.kt\n" +
+                "\u001e" +
+                "2\t3\tapp/src/X.kt\n" +
+                "4\t0\tsrc/Main.kt\n",
+            0
+        )
+        val workspace = mockk<WorkspaceRepository>()
+        every { workspace.currentPath() } returns workPath
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        val status = repo.status()
+        assertEquals(
+            listOf(
+                GitFileChange("app/src/X.kt", "M", staged = true, additions = 5, deletions = 1),
+                GitFileChange("src/New.kt", "A", staged = true, additions = 20, deletions = 0)
+            ),
+            status.staged
+        )
+        assertEquals(
+            listOf(
+                GitFileChange("app/src/X.kt", "M", staged = false, additions = 2, deletions = 3),
+                GitFileChange("src/Main.kt", "M", staged = false, additions = 4, deletions = 0)
+            ),
+            status.unstaged
+        )
+    }
+
     // ── branches() / loadAllRefs()：for-each-ref 解析 ────────────
 
     @Test
@@ -368,6 +406,41 @@ class GitRepositoryTest {
         // fatal 行/空白行无 tab，跳过 → 空列表（提交无改动或命令失败）
         val repo = createRepo("fatal: ambiguous argument 'x': unknown revision or path not in the working tree.\n")
         assertTrue(repo.commitFiles("badhash").isEmpty())
+    }
+
+    @Test
+    fun commitFiles_parsesNumstatLineStats() = runTest {
+        val engine = mockk<CommandEngine>()
+        coEvery { engine.runCommandSyncUnbounded(any(), any(), any()) } answers {
+            val command = invocation.args[0].toString()
+            if (command.contains("--numstat")) {
+                CommandResult(
+                    "10\t2\tapp/src/Main.kt\n" +
+                        "-\t-\tassets/logo.png\n" +
+                        "0\t5\t中文/文件.txt\n",
+                    0
+                )
+            } else {
+                CommandResult(
+                    "M\tapp/src/Main.kt\n" +
+                        "M\tassets/logo.png\n" +
+                        "D\t中文/文件.txt\n",
+                    0
+                )
+            }
+        }
+        val workspace = mockk<WorkspaceRepository>()
+        every { workspace.currentPath() } returns workPath
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        assertEquals(
+            listOf(
+                GitFileChange("app/src/Main.kt", "M", staged = false, additions = 10, deletions = 2),
+                GitFileChange("assets/logo.png", "M", staged = false),
+                GitFileChange("中文/文件.txt", "D", staged = false, additions = 0, deletions = 5)
+            ),
+            repo.commitFiles("a1b2c3d4")
+        )
     }
 
     // ── untrackedFilesIn(dir)：ls-files --others 解析 ────────────

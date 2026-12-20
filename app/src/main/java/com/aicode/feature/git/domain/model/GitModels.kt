@@ -10,7 +10,11 @@ data class GitFileChange(
     val path: String,
     /** 形如 "M"/"A"/"D"/"R"/"??"，来自 porcelain 输出。 */
     val statusCode: String,
-    val staged: Boolean
+    val staged: Boolean,
+    /** 新增行数；null 表示未知或不适用（二进制文件、非提交详情的状态列表）。 */
+    val additions: Int? = null,
+    /** 删除行数；null 同 [additions]。 */
+    val deletions: Int? = null
 )
 
 data class GitCommit(

@@ -41,6 +41,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,7 +116,7 @@ fun GitScreen(
         }
     }
 
-    var showCommitDialog by remember { mutableStateOf(false) }
+    val showCommitDialog = remember { mutableStateOf(false) }
     var showPullConfirm by remember { mutableStateOf(false) }
     var showMasterRenameConfirm by remember { mutableStateOf(false) }
 
@@ -231,7 +233,7 @@ fun GitScreen(
                             onUnstage = viewModel::unstage,
                             onStageAll = viewModel::stageAll,
                             onUnstageAll = viewModel::unstageAll,
-                            onCommit = { showCommitDialog = true },
+                            onCommit = { showCommitDialog.value = true },
                             onPull = {
                                 if (state.status?.hasChanges == true) showPullConfirm = true else viewModel.pull()
                             },
@@ -372,17 +374,35 @@ fun GitScreen(
         )
     }
 
-    if (showCommitDialog) {
-        CommitDialog(
-            isGenerating = state.generatingCommitMessage,
-            onDismiss = { showCommitDialog = false },
-            onGenerateAiMessage = viewModel::generateCommitMessage,
-            onConfirm = { msg, amend ->
-                showCommitDialog = false
-                viewModel.commit(msg, amend)
-            }
-        )
-    }
+    CommitDialogHost(
+        visible = showCommitDialog,
+        isGenerating = state.generatingCommitMessage,
+        onGenerateAiMessage = viewModel::generateCommitMessage,
+        onCommit = viewModel::commit
+    )
+}
+
+/**
+ * 提交弹窗宿主：把 [visible] 的读取限制在独立重组作用域内，
+ * 打开 / 关闭弹窗时不触发整页（含状态文件列表）重组，避免弹窗动画卡顿。
+ */
+@Composable
+private fun CommitDialogHost(
+    visible: MutableState<Boolean>,
+    isGenerating: Boolean,
+    onGenerateAiMessage: ((String) -> Unit) -> Unit,
+    onCommit: (String, Boolean) -> Unit
+) {
+    if (!visible.value) return
+    CommitDialog(
+        isGenerating = isGenerating,
+        onDismiss = { visible.value = false },
+        onGenerateAiMessage = onGenerateAiMessage,
+        onConfirm = { msg, amend ->
+            visible.value = false
+            onCommit(msg, amend)
+        }
+    )
 }
 
 @Composable
@@ -446,6 +466,30 @@ private fun statusColor(code: String): Pair<Color, Color> {
     }
     val fg = if (bg.luminance() > 0.45f) Color(0xFF0F172A) else Color.White
     return bg to fg
+}
+
+/** `+N -M` 行数统计，新增用 diffAdd 色、删除用 diffRemove 色。 */
+@Composable
+internal fun GitLineStats(additions: Int, deletions: Int, style: TextStyle) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "+$additions",
+            style = style,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.semanticColors.diffAdd,
+            maxLines = 1
+        )
+        Spacer(Modifier.width(Spacing.xs))
+        Text(
+            text = "-$deletions",
+            style = style,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.semanticColors.diffRemove,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable

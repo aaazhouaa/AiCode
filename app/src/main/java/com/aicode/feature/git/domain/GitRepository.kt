@@ -14,6 +14,8 @@ import com.aicode.feature.git.domain.model.GitTag
 import com.aicode.feature.settings.data.repository.ExecutionModeHolder
 import com.aicode.feature.workspace.data.repository.WorkspaceRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -199,14 +201,21 @@ class GitRepository @Inject constructor(
 
     /** `git status` 聚合视图。 */
     suspend fun status(): GitStatus {
-        // status 与 MERGE_HEAD 合并成一条 shell：两者各要起一次 PRoot 进程，合并后首屏少一次往返。
+        // status / MERGE_HEAD / 暂存区与工作区 numstat 合并成一条 shell：避免为行数统计多起 PRoot 进程。
         // \u001e 作分隔标记，porcelain 输出不会出现该控制字符。
         val command = "git -c core.quotepath=false status --porcelain=v1 -b" +
             "; printf '\\036'" +
-            "; if git -c core.quotepath=false rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then printf '1'; fi"
+            "; if git -c core.quotepath=false rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then printf '1'; fi" +
+            "; printf '\\036'" +
+            "; git -c core.quotepath=false diff --cached --numstat --no-renames" +
+            "; printf '\\036'" +
+            "; git -c core.quotepath=false diff --numstat --no-renames"
         val output = engine.runCommandSyncUnbounded(command, repoCwd()).output
-        val raw = output.substringBefore('\u001e')
-        val mergeInProgress = output.substringAfter('\u001e', "").trim() == "1"
+        val sections = output.split('\u001e')
+        val raw = sections.getOrElse(0) { "" }
+        val mergeInProgress = sections.getOrNull(1)?.trim() == "1"
+        val stagedStats = parseNumstat(sections.getOrNull(2).orEmpty())
+        val unstagedStats = parseNumstat(sections.getOrNull(3).orEmpty())
         val lines = raw.split('\n').map { it.removeSuffix("\r") }
 
         var branch = "(unknown)"
@@ -256,14 +265,23 @@ class GitRepository @Inject constructor(
             // 未合并冲突（Unmerged）：UU, AA, DD, AU, UD, UA, DU 等
             val isConflict = x == 'U' || y == 'U' || (x == 'A' && y == 'A') || (x == 'D' && y == 'D')
             if (isConflict) {
-                conflicted.add(GitFileChange(path, "$x$y", staged = false))
+                val stat = unstagedStats[path] ?: stagedStats[path]
+                conflicted.add(
+                    GitFileChange(path, "$x$y", staged = false, additions = stat?.first, deletions = stat?.second)
+                )
                 continue
             }
             if (x != ' ' && x != '?') {
-                staged.add(GitFileChange(path, x.toString(), staged = true))
+                val stat = stagedStats[path]
+                staged.add(
+                    GitFileChange(path, x.toString(), staged = true, additions = stat?.first, deletions = stat?.second)
+                )
             }
             if (y != ' ' && y != '?') {
-                unstaged.add(GitFileChange(path, y.toString(), staged = false))
+                val stat = unstagedStats[path]
+                unstaged.add(
+                    GitFileChange(path, y.toString(), staged = false, additions = stat?.first, deletions = stat?.second)
+                )
             }
         }
         val isMerging = mergeInProgress || conflicted.isNotEmpty()
@@ -421,8 +439,19 @@ class GitRepository @Inject constructor(
      * 返回空列表表示该提交无文件改动（如空提交）。
      */
     suspend fun commitFiles(hash: String): List<GitFileChange> {
-        val raw = git("diff-tree", "--no-commit-id", "-r", "--root", "--name-status", "--no-renames", hash)
+        val (raw, numstatRaw) = coroutineScope {
+            val statusDeferred = async {
+                git("diff-tree", "--no-commit-id", "-r", "--root", "--name-status", "--no-renames", hash)
+            }
+            val numstatDeferred = async {
+                runCatching {
+                    git("diff-tree", "--no-commit-id", "-r", "--root", "--numstat", "--no-renames", hash)
+                }.getOrDefault("")
+            }
+            statusDeferred.await() to numstatDeferred.await()
+        }
         return withContext(Dispatchers.Default) {
+            val stats = parseNumstat(numstatRaw)
             raw.lineSequence().mapNotNull { line ->
                 val l = line.removeSuffix("\r").trim()
                 val tab = l.indexOf('\t')
@@ -430,10 +459,34 @@ class GitRepository @Inject constructor(
                 else {
                     val status = l.substring(0, tab).trim()
                     val path = unquoteGitPath(l.substring(tab + 1).trim())
-                    GitFileChange(path, status, staged = false)
+                    val stat = stats[path]
+                    GitFileChange(
+                        path,
+                        status,
+                        staged = false,
+                        additions = stat?.first,
+                        deletions = stat?.second
+                    )
                 }
             }.toList()
         }
+    }
+
+    /** 解析 `diff-tree --numstat` 输出：路径 → (新增行数, 删除行数)。二进制文件的 `-` 解析为 null。 */
+    private fun parseNumstat(raw: String): Map<String, Pair<Int?, Int?>> {
+        val result = HashMap<String, Pair<Int?, Int?>>()
+        for (line in raw.lineSequence()) {
+            val l = line.removeSuffix("\r")
+            val firstTab = l.indexOf('\t')
+            if (firstTab < 0) continue
+            val secondTab = l.indexOf('\t', firstTab + 1)
+            if (secondTab < 0) continue
+            val additions = l.substring(0, firstTab).trim().toIntOrNull()
+            val deletions = l.substring(firstTab + 1, secondTab).trim().toIntOrNull()
+            val path = unquoteGitPath(l.substring(secondTab + 1).trim())
+            if (path.isNotEmpty()) result[path] = additions to deletions
+        }
+        return result
     }
 
     suspend fun stage(path: String) = gitChecked("add", "--", path)

@@ -21,9 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -258,6 +256,7 @@ internal fun LogTab(
                         rowHeight = rowHeight,
                         refs = graph.refs[c.hash].orEmpty(),
                         isTopTerminal = origIndex == 0,
+                        loading = loadingCommit == c.hash,
                         onOpen = { onOpenCommit(c.hash) }
                     )
                 }
@@ -435,6 +434,7 @@ private fun GraphCommitRow(
     refs: List<GitGraphRef>,
     /** 列表第一行（最新提交）：上方无更多提交，不画向上延伸的竖线。 */
     isTopTerminal: Boolean,
+    loading: Boolean = false,
     onOpen: () -> Unit
 ) {
     val isMerge = commit.isMerge
@@ -480,12 +480,19 @@ private fun GraphCommitRow(
                     Spacer(Modifier.height(Spacing.xs))
                 }
                 Row(verticalAlignment = Alignment.Top) {
-                    Icon(
-                        imageVector = FeatherIcons.ChevronRight,
-                        contentDescription = stringResource(R.string.common_expand),
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = FeatherIcons.ChevronRight,
+                            contentDescription = stringResource(R.string.common_expand),
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Spacer(Modifier.width(Spacing.xs))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -814,14 +821,25 @@ private fun CommitFileRow(file: GitFileChange, indent: Dp, onClick: () -> Unit =
             StatusChip(file.statusCode)
             Spacer(Modifier.width(Spacing.md))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = fileName,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = fileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (file.additions != null || file.deletions != null) {
+                        Spacer(Modifier.width(Spacing.sm))
+                        GitLineStats(
+                            additions = file.additions ?: 0,
+                            deletions = file.deletions ?: 0,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
                 if (directory.isNotEmpty()) {
                     Text(
                         text = directory,
@@ -858,6 +876,9 @@ private fun CommitDetailSheet(
     val sheetState = rememberModalBottomSheetState()
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    val hasLineStats = files?.any { it.additions != null || it.deletions != null } == true
+    val totalAdditions = files?.sumOf { it.additions ?: 0 } ?: 0
+    val totalDeletions = files?.sumOf { it.deletions ?: 0 } ?: 0
 
     var showCreateBranchDialog by remember { mutableStateOf(false) }
     var showCreateTagDialog by remember { mutableStateOf(false) }
@@ -994,110 +1015,132 @@ private fun CommitDetailSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
+        // 头部信息与文件清单统一交给 LazyColumn 虚拟化：文件很多时只组合可见行，避免弹层首帧卡顿。
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            Text(
-                text = commit.message,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (commit.body.isNotBlank()) {
+            item {
                 Text(
-                    text = commit.body.trim(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = commit.message,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Text(
-                text = "${commit.author} · ${commit.date}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = commit.hash,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = {
-                    scope.launch {
-                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("commit-short", commit.shortHash)))
-                    }
-                }) {
-                    Text(stringResource(R.string.git_copy_short_hash), style = MaterialTheme.typography.labelMedium)
+            if (commit.body.isNotBlank()) {
+                item {
+                    Text(
+                        text = commit.body.trim(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                TextButton(onClick = {
-                    scope.launch {
-                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("commit-full", commit.hash)))
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${commit.author} · ${commit.date}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (hasLineStats) {
+                        Spacer(Modifier.width(Spacing.sm))
+                        GitLineStats(
+                            additions = totalAdditions,
+                            deletions = totalDeletions,
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
-                }) {
-                    Text(stringResource(R.string.git_copy_full_hash), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = commit.hash,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("commit-short", commit.shortHash)))
+                        }
+                    }) {
+                        Text(stringResource(R.string.git_copy_short_hash), style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(onClick = {
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("commit-full", commit.hash)))
+                        }
+                    }) {
+                        Text(stringResource(R.string.git_copy_full_hash), style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
 
             // 深度操作按钮行：基于此提交建分支 / 打标签 / 重置
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-            ) {
-                FilledTonalButton(
-                    onClick = { showCreateBranchDialog = true },
-                    modifier = Modifier.weight(1f).height(36.dp),
-                    shape = RoundedCornerShape(Radius.sm),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
                 ) {
-                    Icon(FeatherIcons.GitBranch, contentDescription = null, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(Spacing.xs))
-                    Text(stringResource(R.string.git_tab_branches), style = MaterialTheme.typography.labelSmall)
-                }
-                FilledTonalButton(
-                    onClick = { showCreateTagDialog = true },
-                    modifier = Modifier.weight(1f).height(36.dp),
-                    shape = RoundedCornerShape(Radius.sm),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                ) {
-                    Icon(FeatherIcons.Tag, contentDescription = null, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(Spacing.xs))
-                    Text(stringResource(R.string.git_tags), style = MaterialTheme.typography.labelSmall)
-                }
-                FilledTonalButton(
-                    onClick = { showResetDialog = true },
-                    modifier = Modifier.weight(1f).height(36.dp),
-                    shape = RoundedCornerShape(Radius.sm),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                ) {
-                    Icon(FeatherIcons.RotateCcw, contentDescription = null, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(Spacing.xs))
-                    Text("Reset", style = MaterialTheme.typography.labelSmall)
+                    FilledTonalButton(
+                        onClick = { showCreateBranchDialog = true },
+                        modifier = Modifier.weight(1f).height(36.dp),
+                        shape = RoundedCornerShape(Radius.sm),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Icon(FeatherIcons.GitBranch, contentDescription = null, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text(stringResource(R.string.git_tab_branches), style = MaterialTheme.typography.labelSmall)
+                    }
+                    FilledTonalButton(
+                        onClick = { showCreateTagDialog = true },
+                        modifier = Modifier.weight(1f).height(36.dp),
+                        shape = RoundedCornerShape(Radius.sm),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Icon(FeatherIcons.Tag, contentDescription = null, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text(stringResource(R.string.git_tags), style = MaterialTheme.typography.labelSmall)
+                    }
+                    FilledTonalButton(
+                        onClick = { showResetDialog = true },
+                        modifier = Modifier.weight(1f).height(36.dp),
+                        shape = RoundedCornerShape(Radius.sm),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Icon(FeatherIcons.RotateCcw, contentDescription = null, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text("Reset", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
 
             if (commit.isMerge) {
-                Text(
-                    text = stringResource(R.string.git_merge_commit),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
+                item {
+                    Text(
+                        text = stringResource(R.string.git_merge_commit),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
             }
-            Spacer(Modifier.height(Spacing.xs))
             when {
-                loading -> LoadingFilesRow(0.dp)
+                loading -> item { LoadingFilesRow(0.dp) }
                 files == null -> Unit
-                files.isEmpty() -> EmptyCommitFilesRow(0.dp)
+                files.isEmpty() -> item { EmptyCommitFilesRow(0.dp) }
                 else -> {
-                    CommitFilesSummary(files.size, 0.dp)
-                    files.forEach { file ->
+                    item { CommitFilesSummary(files.size, 0.dp) }
+                    itemsIndexed(files, key = { _, file -> file.path }) { _, file ->
                         CommitFileRow(file, indent = 0.dp, onClick = { onFileDiff(commit.hash, file.path) })
                     }
                 }

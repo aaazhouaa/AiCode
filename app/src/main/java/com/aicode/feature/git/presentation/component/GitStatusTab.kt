@@ -814,14 +814,25 @@ private fun FileRow(
         StatusChip(file.statusCode)
         Spacer(Modifier.width(Spacing.md))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = fileName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = fileName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (file.additions != null || file.deletions != null) {
+                    Spacer(Modifier.width(Spacing.sm))
+                    GitLineStats(
+                        additions = file.additions ?: 0,
+                        deletions = file.deletions ?: 0,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
             if (directory.isNotEmpty()) {
                 Text(
                     text = directory,

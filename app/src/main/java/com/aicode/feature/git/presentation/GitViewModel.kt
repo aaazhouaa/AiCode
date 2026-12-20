@@ -467,14 +467,18 @@ class GitViewModel @Inject constructor(
         runAction(R.string.git_push, { repository.push() })
 
     /**
-     * 打开某条提交的详情弹层。若文件清单尚未加载则懒加载（不置 [GitUiState.busy]，
-     * 因为这是只读查看，不应阻塞 status/branches 的写操作）。
+     * 打开某条提交的详情弹层。若文件清单尚未加载则先懒加载，加载完成后再打开弹层，
+     * 避免弹层先以加载态小高度弹出、数据到达后又跳成全屏造成卡顿与二次展开。
+     * 不置 [GitUiState.busy]，因为这是只读查看，不应阻塞 status/branches 的写操作。
      */
     fun openCommitDetail(hash: String) {
         val current = _state.value
         if (current.commitDetailHash == hash) return
-        _state.update { it.copy(commitDetailHash = hash) }
-        if (hash in current.commitFiles) return
+        if (hash in current.commitFiles) {
+            _state.update { it.copy(commitDetailHash = hash) }
+            return
+        }
+        if (current.loadingCommit == hash) return
         _state.update { it.copy(loadingCommit = hash) }
         viewModelScope.launch {
             val files = try {
@@ -485,7 +489,12 @@ class GitViewModel @Inject constructor(
                 emptyList()
             }
             _state.update {
-                it.copy(commitFiles = it.commitFiles + (hash to files), loadingCommit = null)
+                val updatedFiles = it.commitFiles + (hash to files)
+                if (it.loadingCommit == hash) {
+                    it.copy(commitFiles = updatedFiles, loadingCommit = null, commitDetailHash = hash)
+                } else {
+                    it.copy(commitFiles = updatedFiles)
+                }
             }
         }
     }
