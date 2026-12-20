@@ -862,6 +862,8 @@
     <string name="session_group_last_30_days">30天内</string>
     <string name="session_group_pinned">置顶</string>
     <string name="session_group_month_format">yyyy年M月</string>
+    <string name="session_group_date_format">M月d日</string>
+    <string name="session_group_date_with_year_format">yyyy年M月d日</string>
     <string name="chat_settings">设置</string>
     <string name="chat_pin_session">置顶</string>
     <string name="chat_unpin_session">取消置顶</string>
@@ -2177,6 +2179,7 @@
 
     <!-- Workspace Picker -->
     <string name="workspace_select">选择工作区</string>
+    <string name="workspace_current_prefix">当前工作区：</string>
     <string name="workspace_switch">切换工作区</string>
     <string name="workspace_switch_confirm">切换工作区会停止当前工作区所有正在运行的 AI 会话并关闭终端标签。确定要切换吗？</string>
     <string name="workspace_confirm">确定</string>

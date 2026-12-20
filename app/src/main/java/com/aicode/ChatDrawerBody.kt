@@ -144,9 +144,14 @@ internal fun ChatDrawerBody(
         }
     }
 
+    // 侧栏只展示当前工作区的会话，其它工作区的会话通过顶栏工作区下拉切换后再看。
+    val visibleWorkspaceGroups = remember(workspaceGroups, currentWorkspace?.ref) {
+        workspaceGroups.filter { it.ref == currentWorkspace?.ref }
+    }
+
     CompositionLocalProvider(LocalChatAnimationsEnabled provides animationsEnabled) {
         ChatDrawerContent(
-            workspaceGroups = workspaceGroups,
+            workspaceGroups = visibleWorkspaceGroups,
             sidebarPreferences = sidebarPreferences,
             currentWorkspaceRef = currentWorkspace?.ref,
             sessionsLoading = isInitializingWorkspace || isLoadingSessions ||

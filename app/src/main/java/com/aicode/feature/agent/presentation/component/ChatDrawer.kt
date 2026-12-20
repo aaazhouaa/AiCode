@@ -250,28 +250,12 @@ fun ChatDrawerContent(
         )
 
         if (selectedTab == 0) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ChatSearchField(
-                    query = searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                    onClear = onClearSearch,
-                    modifier = Modifier.weight(1f)
-                )
-                Surface(
-                    onClick = { onWorkspaceDialog(WorkspaceSidebarDialog.Add) },
-                    shape = RoundedCornerShape(Radius.mdLarge),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(FeatherIcons.Plus, stringResource(R.string.workspace_add), modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
+            ChatSearchField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
+                onClear = onClearSearch,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         Box(modifier = Modifier.weight(1f)) {

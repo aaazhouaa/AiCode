@@ -529,7 +529,8 @@ fun AppNavigation(
                     runPluginEntry = runPluginEntry,
                     onboardingUiState = onboardingUiState,
                     onboardingCoordinator = onboardingCoordinator,
-                    homeStateHolder = homeStateHolder
+                    homeStateHolder = homeStateHolder,
+                    workspaceNavigation = workspaceNavigation
                 )
             )
             settingsNavGraph(

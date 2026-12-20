@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -67,6 +68,12 @@ import com.aicode.core.ui.ChevronRotationStyle
 import com.aicode.core.ui.ExpandableChevronIcon
 import androidx.compose.ui.res.stringResource
 import com.aicode.R
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
@@ -148,6 +155,12 @@ private fun SessionListContent(state: SessionListTabState) {
             restore = { it.toSet() }
         )
     ) { mutableStateOf(emptySet<String>()) }
+    var collapsedDateKeys by rememberSaveable(
+        stateSaver = listSaver<Set<String>, String>(
+            save = { it.toList() },
+            restore = { it.toSet() }
+        )
+    ) { mutableStateOf(emptySet<String>()) }
     var collapsedExternalGroups by rememberSaveable(
         stateSaver = listSaver<Set<String>, String>(
             save = { it.toList() },
@@ -155,6 +168,9 @@ private fun SessionListContent(state: SessionListTabState) {
         )
     ) { mutableStateOf(emptySet<String>()) }
     val groupsByRef = remember(state.workspaceGroups) { state.workspaceGroups.associateBy { it.ref } }
+    val dateGroupsByRef = remember(state.workspaceGroups) {
+        state.workspaceGroups.associate { it.ref to buildSessionDateGroups(it.sessions) }
+    }
     val refs = remember(groupsByRef) { groupsByRef.keys.toList() }
     val headerRefs = remember(refs) { refs.associateBy(::workspaceHeaderKey) }
     val savedOrder = remember(refs, state.sidebarPreferences.order, state.sidebarPreferences.backendInstanceId) {
@@ -315,11 +331,25 @@ private fun SessionListContent(state: SessionListTabState) {
                         )
                     }
                 }
-                itemsIndexed(
-                    items = group.sessions,
-                    key = { _, session -> session.id },
-                    contentType = { _, _ -> "session" }
-                ) { index, session ->
+                dateGroupsByRef[ref].orEmpty().forEach { dateGroup ->
+                    val dateKey = dateGroup.date.toString()
+                    val dateCollapsed = dateKey in collapsedDateKeys
+                    item(key = "date-$headerKey-$dateKey", contentType = "date-header") {
+                        SessionDateGroupHeader(
+                            label = sessionDateGroupLabel(dateGroup.date),
+                            expanded = !dateCollapsed,
+                            onClick = {
+                                collapsedDateKeys = if (dateCollapsed) collapsedDateKeys - dateKey
+                                else collapsedDateKeys + dateKey
+                            }
+                        )
+                    }
+                    if (dateCollapsed) return@forEach
+                    itemsIndexed(
+                        items = dateGroup.sessions,
+                        key = { _, session -> session.id },
+                        contentType = { _, _ -> "session" }
+                    ) { index, session ->
                     Column(modifier = Modifier.padding(start = Spacing.md)) {
                         if (index > 0) SettingsDivider()
                         val sessionState = state.agentStates[session.id]
@@ -405,8 +435,71 @@ private fun SessionListContent(state: SessionListTabState) {
                         }
                     }
                 }
+                }
             }
         }
+    }
+}
+
+private data class SessionDateGroup(
+    val date: LocalDate,
+    val sessions: List<ChatSession>
+)
+
+/** 按本地日期归组，日期倒序；组内保留原顺序（置顶优先、更新时间倒序）。 */
+private fun buildSessionDateGroups(sessions: List<ChatSession>): List<SessionDateGroup> {
+    val zone = ZoneId.systemDefault()
+    return sessions
+        .groupBy { Instant.ofEpochMilli(it.updatedAt).atZone(zone).toLocalDate() }
+        .entries
+        .sortedByDescending { it.key }
+        .map { SessionDateGroup(it.key, it.value) }
+}
+
+@Composable
+private fun sessionDateGroupLabel(date: LocalDate): String {
+    val today = LocalDate.now()
+    return when (date) {
+        today -> stringResource(R.string.session_group_today)
+        today.minusDays(1) -> stringResource(R.string.session_group_yesterday)
+        else -> {
+            val pattern = stringResource(
+                if (date.year == today.year) R.string.session_group_date_format
+                else R.string.session_group_date_with_year_format
+            )
+            remember(date, pattern) {
+                SimpleDateFormat(pattern, Locale.getDefault())
+                    .format(Date(date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionDateGroupHeader(
+    label: String,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(start = Spacing.md, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        ExpandableChevronIcon(
+            expanded = expanded,
+            style = ChevronRotationStyle.RIGHT_DOWN,
+            size = 14.dp,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

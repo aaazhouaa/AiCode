@@ -61,6 +61,7 @@ fun AIChatPanel(
     onPluginEntry: (PluginUiEntry) -> Unit = {},
     welcomePluginEntries: List<PluginUiEntry> = emptyList(),
     pluginTipBanner: @Composable (Modifier) -> Unit = { _ -> },
+    workspaceSelector: @Composable () -> Unit = {},
     settingsViewModel: SettingsViewModel? = null,
     workspaceViewModel: WorkspaceViewModel? = null,
     onOpenDrawer: () -> Unit,
@@ -280,7 +281,7 @@ fun AIChatPanel(
             topBar = {
                 ChatHeader(
                     sessionTitle = state.session.title,
-                    modelName = state.provider.activeProvider?.effectiveModel,
+                    workspaceSelector = workspaceSelector,
                     inputTokens = state.session.inputTokens,
                     outputTokens = state.session.outputTokens,
                     onOpenDrawer = {

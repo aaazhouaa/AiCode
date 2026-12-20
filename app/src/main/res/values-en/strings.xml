@@ -863,6 +863,8 @@
     <string name="session_group_last_30_days">Last 30 Days</string>
     <string name="session_group_pinned">Pinned</string>
     <string name="session_group_month_format">MMMM yyyy</string>
+    <string name="session_group_date_format">MMM d</string>
+    <string name="session_group_date_with_year_format">MMM d, yyyy</string>
     <string name="chat_settings">Settings</string>
     <string name="chat_pin_session">Pin to Top</string>
     <string name="chat_unpin_session">Unpin</string>
@@ -2179,6 +2181,7 @@
 
     <!-- Workspace Picker -->
     <string name="workspace_select">Select Workspace</string>
+    <string name="workspace_current_prefix">Current workspace: </string>
     <string name="workspace_switch">Switch Workspace</string>
     <string name="workspace_switch_confirm">Switching workspace will stop all running AI sessions and close terminal tabs in the current workspace. Continue?</string>
     <string name="workspace_confirm">Confirm</string>

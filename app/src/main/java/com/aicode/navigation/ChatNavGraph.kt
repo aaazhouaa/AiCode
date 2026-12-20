@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.aicode.EditorSurfaceState
@@ -26,9 +27,15 @@ import com.aicode.MAX_PANE_SPLIT
 import com.aicode.MIN_PANE_SPLIT
 import com.aicode.WorkbenchPaneContent
 import com.aicode.WorkbenchPaneKind
+import com.aicode.WorkspaceNavigation
+import com.aicode.WorkspaceNavigationStateHolder
+import com.aicode.isInstallableApkLink
+import com.aicode.core.util.ApkInstaller
 import com.aicode.core.ui.VerticalSplitHandle
+import com.aicode.feature.agent.domain.model.AgentAttachment
 import com.aicode.feature.agent.presentation.AIAgentViewModel
 import com.aicode.feature.agent.presentation.component.AIChatPanel
+import com.aicode.feature.agent.presentation.component.openSentAttachment
 import com.aicode.feature.editor.presentation.CodeEditorScreen
 import com.aicode.feature.editor.presentation.CodeEditorViewModel
 import com.aicode.feature.editor.presentation.EditorEditSessionRegistry
@@ -42,6 +49,7 @@ import com.aicode.feature.plugin.presentation.PluginTipBanner
 import com.aicode.feature.plugin.presentation.PluginsViewModel
 import com.aicode.feature.settings.presentation.SettingsViewModel
 import com.aicode.feature.workspace.presentation.WorkspaceViewModel
+import com.aicode.feature.workspace.presentation.component.WorkspaceHeaderSelector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -71,7 +79,8 @@ internal class ChatNavGraphState(
     val runPluginEntry: (PluginUiEntry, PluginEntryContext) -> Unit,
     val onboardingUiState: OnboardingUiState,
     val onboardingCoordinator: OnboardingCoordinator,
-    val homeStateHolder: SaveableStateHolder
+    val homeStateHolder: SaveableStateHolder,
+    val workspaceNavigation: WorkspaceNavigationStateHolder
 )
 
 /** 聊天主页：手机为聊天 / 编辑器二选一，大屏为聊天 + 右栏工作台（编辑器/终端/Git/浏览器/插件页）。 */
@@ -81,9 +90,28 @@ internal fun NavGraphBuilder.chatNavGraph(state: ChatNavGraphState) {
         // 文件路径类链接（无 scheme 或 file://）拦下来跳编辑器，其余（http/https 等）仍走系统浏览器。
         val defaultUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
         val latestOpenFile = rememberUpdatedState(state.openFile)
-        val fileUriHandler = remember(defaultUriHandler) {
+        val context = LocalContext.current
+        val fileUriHandler = remember(defaultUriHandler, context) {
             FileAwareUriHandler(defaultUriHandler) { filePath, line ->
-                latestOpenFile.value(filePath, line)
+                // 安装包链接不走编辑器（会提示二进制文件），直接拉起系统安装器。
+                if (isInstallableApkLink(filePath)) {
+                    state.scope.launch {
+                        openSentAttachment(
+                            context,
+                            AgentAttachment(
+                                fileName = filePath.trimEnd('/').substringAfterLast('/'),
+                                containerPath = filePath,
+                                localPath = "",
+                                mimeType = ApkInstaller.APK_MIME_TYPE,
+                                sizeBytes = 0L,
+                                isImage = false
+                            ),
+                            state.agentViewModel.fileAccess
+                        )
+                    }
+                } else {
+                    latestOpenFile.value(filePath, line)
+                }
             }
         }
         val paneOpen = state.expanded && state.editorSurface.paneKind != WorkbenchPaneKind.NONE
@@ -116,6 +144,19 @@ internal fun NavGraphBuilder.chatNavGraph(state: ChatNavGraphState) {
                     pluginTipBanner = { modifier -> PluginTipBanner(modifier = modifier) },
                     terminalActive = paneOpen && state.editorSurface.paneKind == WorkbenchPaneKind.TERMINAL,
                     gitActive = paneOpen && state.editorSurface.paneKind == WorkbenchPaneKind.GIT,
+                    workspaceSelector = {
+                        WorkspaceHeaderSelector(
+                            viewModel = state.workspaceViewModel,
+                            isWorkspaceBusy = { ws ->
+                                state.agentViewModel.isWorkspaceBusy(ws.ref, ws.path)
+                            },
+                            onSelectWorkspace = { ws ->
+                                state.workspaceNavigation.requestWorkspaceNavigation(
+                                    WorkspaceNavigation(ws.ref, ws.path)
+                                )
+                            }
+                        )
+                    },
                     onboardingStep = if (state.onboardingUiState.active) state.onboardingUiState.step else null,
                     onSelectModelInOnboarding = {
                         if (state.onboardingUiState.active && state.onboardingUiState.step == OnboardingStep.SIMULATE_CHOOSE_MODEL) {

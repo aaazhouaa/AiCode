@@ -60,7 +60,6 @@ import com.aicode.feature.onboarding.presentation.onboardingTarget
 import com.aicode.core.plugin.PluginUiEntry
 import com.aicode.core.plugin.PluginUiEntryKind
 import com.aicode.core.ui.pluginPageIcon
-import com.aicode.feature.settings.presentation.component.ModelLogoIcon
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.GitBranch
@@ -73,7 +72,7 @@ import compose.icons.feathericons.Terminal
 @Composable
 internal fun ChatHeader(
     sessionTitle: String,
-    modelName: String?,
+    workspaceSelector: @Composable () -> Unit,
     inputTokens: Int,
     outputTokens: Int,
     onOpenDrawer: () -> Unit,
@@ -134,21 +133,7 @@ internal fun ChatHeader(
                         )
                         BetaBuildBadge(modifier = Modifier.padding(start = Spacing.sm))
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                    ) {
-                        if (!modelName.isNullOrBlank()) {
-                            ModelLogoIcon(modelName = modelName, size = 14.dp)
-                        }
-                        Text(
-                            text = modelName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_no_model_selected),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    workspaceSelector()
                 }
                 IconButton(onClick = onNewChat) {
                     ThemeIcon(

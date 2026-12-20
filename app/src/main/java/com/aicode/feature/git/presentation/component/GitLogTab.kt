@@ -874,7 +874,8 @@ private fun CommitDetailSheet(
     onCreateTag: (String) -> Unit = {},
     onReset: (String) -> Unit = {}
 ) {
-    val sheetState = rememberModalBottomSheetState()
+    // 跳过半屏态：提交详情只保留展开与收起，下滑/返回都直接收起，不再先回到半屏。
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val hasLineStats = files?.any { it.additions != null || it.deletions != null } == true

@@ -53,7 +53,7 @@ class ArchitectureRulesTest {
 
     // 棘轮：只拦新增，存量随修复逐步下调
     private val FEATURE_TO_OTHER_PRESENTATION_BASELINE = mapOf(
-        "agent" to 15,
+        "agent" to 14,
         "credentials" to 2,
         "settings" to 14,
     )

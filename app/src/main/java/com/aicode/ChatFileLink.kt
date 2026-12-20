@@ -53,3 +53,12 @@ internal fun splitPathAndLine(path: String): Pair<String, Int> {
     val m = TRAILING_LINE.find(cleaned) ?: return cleaned to 0
     return m.groupValues[1] to (m.groupValues[2].toIntOrNull() ?: 0)
 }
+
+/** 安装包格式：聊天里的文件链接指向这些后缀时直接调系统安装器。 */
+private val INSTALLABLE_APK_EXTS = setOf("apk", "apks", "xapk")
+
+internal fun isInstallableApkLink(path: String): Boolean {
+    val name = path.trimEnd('/').substringAfterLast('/')
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return ext in INSTALLABLE_APK_EXTS
+}
