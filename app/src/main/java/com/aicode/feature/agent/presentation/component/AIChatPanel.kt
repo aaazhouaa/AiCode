@@ -78,29 +78,18 @@ fun AIChatPanel(
     val state = rememberChatPanelState(viewModel, settingsViewModel, workspaceViewModel)
     val attachmentState = rememberAttachmentUploadState(
         viewModel = viewModel,
-        projectRoot = state.connection.projectRoot,
-        pendingAttachments = state.input.attachments,
-        currentSessionId = state.session.sessionId
+        projectRoot = state.connection.projectRoot
     )
     val overlayState = rememberChatOverlayState()
 
-    // 其他应用分享进来的文件：等工作区完成异步初始化后再加入待发送附件，
-    // 否则冷启动分享会在工作区尚未就绪时被当成「未选择工作区」直接丢弃。
+    // 其他应用分享进来的文件：等工作区完成异步初始化后交给 ViewModel 导入，
+    // 否则冷启动分享会在工作区尚未就绪时被当成「未选择工作区」直接丢弃；
+    // 拷贝在 ViewModel 作用域进行，不随聊天页组合重建而中断。
     val workspaceInitializing = workspaceViewModel?.isInitializing?.collectAsStateWithLifecycle()?.value ?: false
     val sharedFiles by viewModel.pendingSharedFiles.collectAsStateWithLifecycle()
     LaunchedEffect(sharedFiles, workspaceInitializing) {
-        val request = sharedFiles ?: return@LaunchedEffect
-        if (workspaceInitializing) return@LaunchedEffect
-        viewModel.consumeSharedFiles()
-        if (request.text.isNotBlank()) {
-            // 纯文本分享当作输入：追加到已有草稿后面，不覆盖用户已经写的内容
-            val existing = state.input.text.trimEnd()
-            viewModel.updateInputDraft(
-                if (existing.isEmpty()) request.text else existing + "\n\n" + request.text
-            )
-        }
-        if (request.images.isNotEmpty()) attachmentState.handlePickedAttachments(request.images, true)
-        if (request.files.isNotEmpty()) attachmentState.handlePickedAttachments(request.files, false)
+        if (sharedFiles == null || workspaceInitializing) return@LaunchedEffect
+        viewModel.importPendingSharedFiles(state.connection.projectRoot)
     }
 
     val chatExpansion = viewModel.chatExpansion

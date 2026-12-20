@@ -221,17 +221,6 @@ fun AppNavigation(
     var sidebarCollapsed by sidebarCollapsedState
     val permanentDrawer = expanded && !sidebarCollapsed
 
-    // 其他应用分享文件过来：回到聊天页并收起遮住它的抽屉，聊天面板随后把文件加入待发送附件
-    val pendingSharedFiles by agentViewModel.pendingSharedFiles.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingSharedFiles) {
-        if (pendingSharedFiles == null) return@LaunchedEffect
-        navController.navigate("chat") {
-            popUpTo("chat") { inclusive = false }
-            launchSingleTop = true
-        }
-        if (!permanentDrawer) scope.launch { drawerState.close() }
-        if (rightDrawerState.isOpen) scope.launch { rightDrawerState.close() }
-    }
     val modalDrawerOpen = !expanded && drawerState.isOpen
 
     // 侧栏出现时刷一次文件列表：本地模式兼顾 inotify 漏事件，远程模式无 inotify 则完全靠它。
@@ -272,6 +261,23 @@ fun AppNavigation(
 
     LaunchedEffect(editorTabs.isEmpty()) {
         if (editorTabs.isEmpty()) editorSurface.closeEditorSurface()
+    }
+
+    // 其他应用分享文件过来：回到聊天页并收起遮住它的抽屉，聊天面板随后把文件加入待发送附件。
+    // 已在聊天页时不再 navigate：launchSingleTop 也会替换回退栈条目，重建聊天页组合。
+    val pendingSharedFiles by agentViewModel.pendingSharedFiles.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingSharedFiles) {
+        if (pendingSharedFiles == null) return@LaunchedEffect
+        if (navController.currentDestination?.route != "chat") {
+            navController.navigate("chat") {
+                popUpTo("chat") { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+        // 手机上编辑器占着内容区时切回聊天，否则聊天面板不在组合里，分享内容无人消费。
+        editorSurface.revealChatOnPhone()
+        if (!permanentDrawer) scope.launch { drawerState.close() }
+        if (rightDrawerState.isOpen) scope.launch { rightDrawerState.close() }
     }
 
     // 切工作区前统一确认打开的文件，再选中目标会话。

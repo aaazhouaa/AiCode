@@ -1,6 +1,7 @@
 package com.aicode.feature.agent.presentation
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aicode.R
@@ -34,6 +35,7 @@ import com.aicode.feature.agent.presentation.component.PendingUploadAttachment
 import com.aicode.feature.agent.presentation.component.RewindOption
 import com.aicode.feature.agent.presentation.external.ExternalSessionController
 import com.aicode.feature.agent.presentation.history.ChatHistoryCoordinator
+import com.aicode.feature.agent.presentation.input.AttachmentImportCoordinator
 import com.aicode.feature.agent.presentation.input.ChatDraftStore
 import com.aicode.feature.agent.presentation.input.MentionController
 import com.aicode.feature.agent.presentation.run.AgentRunManager
@@ -107,10 +109,8 @@ class AIAgentViewModel @Inject constructor(
 
     val currentSessionId: StateFlow<String?> = sessionCoordinator.currentSessionId
 
-    /** 其他应用分享进来的待处理文件，由聊天面板取走后清空。 */
+    /** 其他应用分享进来的待处理文件，由聊天面板触发导入后取走。 */
     val pendingSharedFiles: StateFlow<SharedFileRequest?> = sharedFileReceiver.pending
-
-    fun consumeSharedFiles() = sharedFileReceiver.consume()
 
     val isLoadingSessions: StateFlow<Boolean> = sessionCoordinator.isLoadingSessions
 
@@ -223,6 +223,23 @@ class AIAgentViewModel @Inject constructor(
         val id = sessionId ?: return
         drafts.removeAttachmentAt(id, index)
     }
+
+    private val attachmentImports = AttachmentImportCoordinator(
+        context = context,
+        fileAccess = fileAccess,
+        drafts = drafts,
+        sharedFileReceiver = sharedFileReceiver,
+        currentSessionId = currentSessionId,
+        usesPluginAttachmentWorkflow = { currentSessionUsesPluginAttachmentWorkflow() },
+        scope = viewModelScope
+    )
+
+    val uploadingAttachmentCount: StateFlow<Int> = attachmentImports.uploadingCount
+
+    fun importPickedAttachments(uris: List<Uri>, images: Boolean, projectRoot: String) =
+        attachmentImports.importPicked(uris, images, projectRoot)
+
+    fun importPendingSharedFiles(projectRoot: String) = attachmentImports.importPendingShared(projectRoot)
 
     /** 聊天列表的进程内展开态与思考耗时（见 [ChatExpansionState]）。 */
     internal val chatExpansion = ChatExpansionState()

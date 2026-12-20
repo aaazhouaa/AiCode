@@ -10,16 +10,12 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.R
-import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.presentation.AIAgentViewModel
 import java.io.File
-import kotlinx.coroutines.launch
-
-private const val ATTACHMENT_LOG_TAG = "AIChatPanelAttachment"
 
 /** 附件选择、拍照与上传进度；由聊天页入口组合一次，输入框与上传横幅共用。 */
 internal class AttachmentUploadState(
@@ -32,75 +28,20 @@ internal class AttachmentUploadState(
 )
 
 /**
- * 附件入口：系统文件选择器、相册多选、拍照，以及选中后的拷贝/上传与结果提示。
- *
- * 上传进度用组合内状态保留：退场动画期间计数已归零，横幅靠调用方的 [rememberLastNonNull] 兜住。
+ * 附件入口：系统文件选择器、相册多选与拍照。
+ * 选中后的拷贝/上传由 ViewModel 作用域执行（见 AttachmentImportCoordinator），不随本组合销毁而取消。
  */
 @Composable
 internal fun rememberAttachmentUploadState(
     viewModel: AIAgentViewModel,
-    projectRoot: String,
-    pendingAttachments: List<PendingUploadAttachment>,
-    currentSessionId: String?
+    projectRoot: String
 ): AttachmentUploadState {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val uploadingCount = remember { mutableStateOf(0) }
+    val uploadingCount = viewModel.uploadingAttachmentCount.collectAsStateWithLifecycle()
     var cameraPhotoUri by remember { mutableStateOf<Uri?>(null) }
 
     fun handlePickedAttachments(uris: List<Uri>, images: Boolean) {
-        if (uris.isEmpty()) return
-        val useDraftCache = viewModel.currentSessionUsesPluginAttachmentWorkflow()
-        if (projectRoot.isBlank() && !useDraftCache) {
-            Toast.makeText(context, emptyWorkspaceMessage(context), Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (!hasAttachmentSlots(pendingAttachments.size)) {
-            Toast.makeText(context, maxAttachmentMessage(context, MAX_PENDING_ATTACHMENTS), Toast.LENGTH_SHORT).show()
-            return
-        }
-        val selected = selectedAttachments(uris, pendingAttachments.size)
-        val targetSessionId = currentSessionId
-        scope.launch {
-            var successCount = 0
-            val failures = mutableListOf<String>()
-            uploadingCount.value = selected.size
-            try {
-                selected.forEach { uri ->
-                    runCatching {
-                        if (useDraftCache) {
-                            copyUriToDraftAttachment(context, uri, includeImageData = images)
-                        } else {
-                            copyUriToWorkspace(context, uri, viewModel.fileAccess, includeImageData = images)
-                                .toPendingAttachment()
-                        }
-                    }.onSuccess { uploaded ->
-                        viewModel.addAttachmentDraft(uploaded, targetSessionId)
-                        successCount += 1
-                    }.onFailure { error ->
-                        FileLogger.w(
-                            ATTACHMENT_LOG_TAG,
-                            "读取选中文件失败 uri=$uri scheme=${uri.scheme} " +
-                                "authority=${uri.authority} mime=${runCatching { context.contentResolver.getType(uri) }.getOrNull()}",
-                            error
-                        )
-                        failures += (error.message ?: uploadFallbackError(context))
-                    }
-                }
-            } finally {
-                uploadingCount.value = 0
-            }
-            // 结果提示：全失败展示首个错误；有文件被上限截断或上传失败时用 partial 文案；全成功用 success 文案。
-            val skipped = uris.size - selected.size
-            when {
-                successCount == 0 && failures.isNotEmpty() ->
-                    Toast.makeText(context, failures.first(), Toast.LENGTH_LONG).show()
-                skipped > 0 || failures.isNotEmpty() ->
-                    Toast.makeText(context, partialUploadMessage(context, successCount), Toast.LENGTH_LONG).show()
-                else ->
-                    Toast.makeText(context, uploadSuccessMessage(context, successCount), Toast.LENGTH_SHORT).show()
-            }
-        }
+        viewModel.importPickedAttachments(uris, images, projectRoot)
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->

@@ -49,7 +49,11 @@ class SharedFileReceiver @Inject constructor() {
         }
     }
 
-    fun consume() {
-        _pending.value = null
+    /** 原子取走当前待处理内容并清空缓冲区，取走后新到的分享重新累积。 */
+    fun take(): SharedFileRequest? {
+        while (true) {
+            val current = _pending.value ?: return null
+            if (_pending.compareAndSet(current, null)) return current
+        }
     }
 }
