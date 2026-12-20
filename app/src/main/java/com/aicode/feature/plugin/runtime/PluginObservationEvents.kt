@@ -1,9 +1,10 @@
 package com.aicode.feature.plugin.runtime
 
-import com.aicode.feature.agent.domain.container.BackendExecutionContext
+import com.aicode.feature.execution.domain.BackendExecutionContext
+import com.aicode.feature.agent.domain.session.ChatObservationEvents
 import com.aicode.feature.plugin.domain.PluginHookEvents
-import com.aicode.feature.workspace.data.repository.WorkspaceRepository
-import com.aicode.feature.workspace.domain.model.WorkspaceRef
+import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
+import com.aicode.core.workspace.model.WorkspaceRef
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -20,7 +21,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Singleton
-class PluginObservationEvents internal constructor(private val currentWorkspaceRef: () -> WorkspaceRef?) {
+class PluginObservationEvents internal constructor(private val currentWorkspaceRef: () -> WorkspaceRef?) : ChatObservationEvents {
     @Inject
     constructor(workspaces: WorkspaceRepository) : this({ workspaces.activeWorkspace()?.ref })
 
@@ -37,23 +38,31 @@ class PluginObservationEvents internal constructor(private val currentWorkspaceR
 
     internal fun hasPageObservers(): Boolean = pageEvents.subscriptionCount.value > 0
 
-    internal fun captureWorkspaceRef(): WorkspaceRef? {
-        val boundInstance = BackendExecutionContext.binding()?.instanceId
-        return currentWorkspaceRef()?.takeIf { boundInstance == null || it.backendInstanceId == boundInstance }
+    /**
+     * 绑定运行以绑定工作区为准；绑定没有工作区时返回 null（不回落前台），
+     * 避免后台会话把事件发到 UI 当前打开的其他项目。
+     */
+    override fun captureWorkspaceRef(): WorkspaceRef? {
+        val binding = BackendExecutionContext.binding()
+        if (binding != null) {
+            val workspace = binding.workspace ?: return null
+            return workspace.ref.takeIf { it.backendInstanceId == binding.instanceId }
+        }
+        return currentWorkspaceRef()
     }
 
     internal fun publishPage(name: String, payload: JsonObject, workspaceRef: WorkspaceRef? = null) {
         pageEvents.tryEmit(PageEvent(name, payload, workspaceRef))
     }
 
-    internal fun sessionCreated(sessionId: String, source: String, workspaceRef: WorkspaceRef?) =
+    override fun sessionCreated(sessionId: String, source: String, workspaceRef: WorkspaceRef?) =
         emit(PluginHookEvents.CHAT_SESSION_CREATED, sessionId, workspaceRef) { put("source", source) }
 
-    internal fun sessionSelected(previousSessionId: String?, sessionId: String) {
+    override fun sessionSelected(previousSessionId: String?, sessionId: String) {
         if (previousSessionId != sessionId) emit(PluginHookEvents.CHAT_SESSION_SELECTED, sessionId, captureWorkspaceRef()) {}
     }
 
-    internal fun modelChanged(
+    override fun modelChanged(
         sessionId: String, previousProviderId: String?, previousModel: String?, providerId: String, model: String,
         workspaceRef: WorkspaceRef?
     ) {
@@ -66,7 +75,7 @@ class PluginObservationEvents internal constructor(private val currentWorkspaceR
         }
     }
 
-    internal fun modeChanged(sessionId: String, previousMode: String, mode: String, source: String, workspaceRef: WorkspaceRef?) {
+    override fun modeChanged(sessionId: String, previousMode: String, mode: String, source: String, workspaceRef: WorkspaceRef?) {
         if (previousMode == mode) return
         emit(PluginHookEvents.CHAT_MODE_CHANGED, sessionId, workspaceRef) {
             put("previousMode", previousMode)
@@ -75,7 +84,7 @@ class PluginObservationEvents internal constructor(private val currentWorkspaceR
         }
     }
 
-    internal fun approvalChanged(sessionId: String?, requestId: String, kind: String, status: String, workspaceRef: WorkspaceRef?) {
+    override fun approvalChanged(sessionId: String?, requestId: String, kind: String, status: String, workspaceRef: WorkspaceRef?) {
         if (sessionId.isNullOrBlank()) return
         emit(PluginHookEvents.CHAT_APPROVAL_CHANGED, sessionId, workspaceRef) {
             put("requestId", requestId)
@@ -84,7 +93,7 @@ class PluginObservationEvents internal constructor(private val currentWorkspaceR
         }
     }
 
-    internal fun messagesChanged(sessionId: String, workspaceRef: WorkspaceRef) {
+    override fun messagesChanged(sessionId: String, workspaceRef: WorkspaceRef) {
         val key = sessionId to workspaceRef
         val schedule = synchronized(dirtySessions) {
             if (key in dirtySessions) return

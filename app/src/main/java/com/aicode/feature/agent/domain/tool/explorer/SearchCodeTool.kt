@@ -1,15 +1,15 @@
 package com.aicode.feature.agent.domain.tool.explorer
 
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.agent.domain.container.CommandEngine
+import com.aicode.feature.execution.domain.CommandEngine
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
-import com.aicode.feature.workspace.data.repository.WorkspaceRepository
-import com.aicode.feature.workspace.domain.PathHomeResolver
+import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
+import com.aicode.feature.execution.domain.PathHomeResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject

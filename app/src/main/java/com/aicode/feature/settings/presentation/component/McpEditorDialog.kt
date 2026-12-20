@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.SegmentedTabs
+import com.aicode.core.ui.rememberSheetFlingFix
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +59,7 @@ import com.aicode.feature.agent.domain.mcp.McpAuthConfig
 import com.aicode.feature.agent.domain.mcp.McpScope
 import com.aicode.feature.agent.domain.mcp.McpServerConfig
 import com.aicode.feature.agent.domain.mcp.McpToolDescriptor
+import com.aicode.feature.agent.domain.mcp.McpTransportType
 import com.aicode.feature.settings.presentation.McpAuthUiState
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
@@ -69,6 +71,7 @@ import compose.icons.feathericons.Tool
 import kotlinx.serialization.json.JsonObject
 import androidx.compose.ui.res.stringResource
 import com.aicode.R
+import com.aicode.core.ui.ModelSearchField
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -97,6 +100,7 @@ fun McpServerEditDialog(
 
     // HTTP 形态字段
     var url by remember { mutableStateOf(initial?.url ?: "") }
+    var transportType by remember { mutableStateOf(initial?.type ?: McpTransportType.STREAMABLE_HTTP) }
     val headers = remember {
         mutableStateListOf<Pair<String, String>>().apply {
             addAll(initial?.headers?.toList() ?: emptyList())
@@ -148,6 +152,7 @@ fun McpServerEditDialog(
             McpServerConfig(
                 name = name.trim(),
                 url = url.trim(),
+                type = transportType,
                 headers = headers
                     .map { it.first.trim() to it.second }
                     .filter { it.first.isNotEmpty() }
@@ -348,6 +353,8 @@ fun McpServerEditDialog(
                                 McpHttpFields(
                                     url = url,
                                     onUrlChange = { url = it },
+                                    transportType = transportType,
+                                    onTransportTypeChange = { transportType = it },
                                     headers = headers
                                 )
 

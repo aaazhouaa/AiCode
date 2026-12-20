@@ -79,7 +79,7 @@
         </provider>
 
         <service
-            android:name=".feature.terminal.domain.TerminalKeepaliveService"
+            android:name=".feature.terminal.service.TerminalKeepaliveService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

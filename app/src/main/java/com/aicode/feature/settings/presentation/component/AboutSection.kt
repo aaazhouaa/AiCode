@@ -1,5 +1,9 @@
 package com.aicode.feature.settings.presentation.component
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,32 +17,61 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.aicode.core.ui.AdaptiveModalBottomSheet
 import androidx.compose.material3.Surface
+import com.aicode.core.ui.AppSwitch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
+import com.aicode.feature.settings.data.repository.UpdateChannel
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.AlertCircle
 import compose.icons.feathericons.Book
+import compose.icons.feathericons.Check
+import compose.icons.feathericons.Github
+import compose.icons.feathericons.Globe
+import compose.icons.feathericons.RefreshCw
+import compose.icons.feathericons.Star
+import compose.icons.feathericons.Tag
+import com.aicode.core.ui.SettingsDivider
+import com.aicode.core.ui.SettingsGroup
+import com.aicode.core.ui.SettingsRow
+import com.aicode.core.ui.openUrl
 
 /**
- * 关于页：顶部应用信息卡，以及开源许可证、用户协议、隐私政策三个入口。
+ * 关于页：顶部应用信息、版本号（点击手动检查更新）、自动检查更新开关、更新通道、
+ * GitHub 仓库、开源许可证、用户协议与隐私政策。检查更新逻辑与弹窗由全局 [SettingsViewModel]
+ * 承载，本页只负责触发与展示设置项。
  */
 @Composable
 internal fun AboutSection() {
     val context = LocalContext.current
     val termsUrl = stringResource(R.string.agreement_terms_url)
     val privacyUrl = stringResource(R.string.agreement_privacy_url)
+
+    // 应用图标：用 PackageManager.loadIcon 加载自适应图标，避免 mipmap-anydpi 的 XML
+    // 在 Compose painterResource 中不被支持的问题（Only VectorDrawables and rasterized types）。
+    val appIcon = remember { loadAppIconBitmap(context) }
 
     Column(
         modifier = Modifier
@@ -48,7 +81,7 @@ internal fun AboutSection() {
             .padding(bottom = Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
-        AboutHeaderCard(appName = stringResource(R.string.app_name))
+        AboutHeaderCard(appName = stringResource(R.string.app_name), appIcon = appIcon)
 
         SettingsGroup {
             // 许可证
@@ -71,11 +104,12 @@ internal fun AboutSection() {
             )
         }
     }
+
 }
 
 /** 顶部信息卡：左 app 图标，右上 app 名，右下一句简介。 */
 @Composable
-private fun AboutHeaderCard(appName: String) {
+private fun AboutHeaderCard(appName: String, appIcon: androidx.compose.ui.graphics.ImageBitmap?) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -86,11 +120,16 @@ private fun AboutHeaderCard(appName: String) {
             modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
-                painter = painterResource(R.drawable.ic_app_logo),
-                contentDescription = null,
-                modifier = Modifier.size(48.dp)
-            )
+            if (appIcon != null) {
+                Image(
+                    bitmap = appIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(48.dp)
+                )
+            } else {
+                // 极端情况下图标加载失败的占位，保持布局占位
+                Spacer(Modifier.size(48.dp))
+            }
             Spacer(Modifier.width(Spacing.lg))
             Column(
                 modifier = Modifier.weight(1f),
@@ -112,4 +151,112 @@ private fun AboutHeaderCard(appName: String) {
     }
 }
 
+/** 更新通道底部弹窗：稳定版 / 最新版 单选，样式对齐语言切换。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UpdateChannelSheet(
+    current: UpdateChannel,
+    onSelect: (UpdateChannel) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState()
+    AdaptiveModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = Spacing.xl)
+        ) {
+            Text(
+                text = stringResource(R.string.about_update_channel),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(horizontal = Spacing.lg)
+                    .padding(bottom = Spacing.md)
+            )
+
+            listOf(
+                UpdateChannel.STABLE to stringResource(R.string.update_channel_stable),
+                UpdateChannel.LATEST to stringResource(R.string.update_channel_latest)
+            ).forEach { (channel, label) ->
+                val selected = channel == current
+                Surface(
+                    onClick = {
+                        onDismiss()
+                        onSelect(channel)
+                    },
+                    color = Color.Transparent
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (channel == UpdateChannel.STABLE) {
+                                        R.string.update_channel_stable_desc
+                                    } else {
+                                        R.string.update_channel_latest_desc
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = FeatherIcons.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class AppVersion(val name: String, val code: Long)
+
+/**
+ * 通过 PackageManager.loadIcon 加载应用图标并转为 ImageBitmap，兼容自适应图标
+ * (adaptive icon XML)。解决 painterResource(R.mipmap.ic_launcher) 在 v26+ 设备上
+ * 因解析到 mipmap-anydpi-v26/ic_launcher.xml 而抛 IllegalArgumentException 的问题。
+ * 失败返回 null（调用方预留占位）。
+ */
+private fun loadAppIconBitmap(context: Context): ImageBitmap? {
+    return runCatching {
+        val pm = context.packageManager
+        val drawable: Drawable = pm.getApplicationInfo(context.packageName, 0).loadIcon(pm)
+        val sizePx = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_DIP,
+            ICON_PX_DP.toFloat(),
+            context.resources.displayMetrics
+        ).toInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        Canvas(bitmap).also { drawable.draw(it) }
+        bitmap.asImageBitmap()
+    }.getOrNull()
+}
+
+private const val GITHUB_REPO_URL = "https://github.com/jieapi/aicode"
 private const val LICENSE_URL = "https://github.com/jieapi/aicode/blob/main/LICENSE"
+private const val ICON_PX_DP = 48

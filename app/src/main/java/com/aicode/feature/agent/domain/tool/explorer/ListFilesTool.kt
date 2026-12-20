@@ -7,9 +7,9 @@ import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
-import com.aicode.feature.workspace.domain.FileAccessProvider
-import com.aicode.feature.workspace.domain.FileEntry
-import com.aicode.feature.workspace.domain.WorkspacePathMapper
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.core.workspace.FileEntry
+import com.aicode.feature.execution.domain.WorkspacePathMapper
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

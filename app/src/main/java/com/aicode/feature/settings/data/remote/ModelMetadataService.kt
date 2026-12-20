@@ -1,14 +1,17 @@
 package com.aicode.feature.settings.data.remote
 
 import android.content.Context
+import com.aicode.core.net.GitHubMirrorLookup
 import com.aicode.core.net.RepoDataFetcher
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.settings.data.local.CustomModelMetadataStore
-import com.aicode.feature.settings.domain.model.ModelMetadata
-import com.aicode.feature.settings.domain.model.ProviderType
-import com.aicode.feature.settings.domain.model.mergeModelMetadata
+import com.aicode.feature.agent.domain.provider.ModelMetadataSource
+import com.aicode.feature.agent.domain.provider.model.ModelMetadata
+import com.aicode.feature.agent.domain.provider.model.ProviderType
+import com.aicode.feature.agent.domain.provider.model.mergeModelMetadata
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -29,8 +32,9 @@ import javax.inject.Singleton
 @Singleton
 class ModelMetadataService @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val customModelMetadataStore: CustomModelMetadataStore
-) {
+    private val customModelMetadataStore: CustomModelMetadataStore,
+    private val mirrorLookup: GitHubMirrorLookup
+) : ModelMetadataSource {
     private val json = Json { ignoreUnknownKeys = true }
     private val activeCatalogParses = java.util.concurrent.atomic.AtomicInteger(0)
 
@@ -38,7 +42,11 @@ class ModelMetadataService @Inject constructor(
     private val catalogLock = Mutex()
 
     /** 统一拉取器：模型元数据从独立数据分支拉取，避免每日机器产物污染 main。 */
-    private val repoFetcher = RepoDataFetcher(context, branch = MODELS_BRANCH)
+    private val repoFetcher = RepoDataFetcher(
+        context,
+        branch = MODELS_BRANCH,
+        mirrorProvider = { mirrorLookup.mirror.first() }
+    )
 
     @Volatile
     private var cached: Catalog? = null
@@ -46,7 +54,7 @@ class ModelMetadataService @Inject constructor(
     @Volatile
     private var refreshAttemptedThisProcess = false
 
-    suspend fun resolve(providerId: String, type: ProviderType, modelId: String): ModelMetadata =
+    override suspend fun resolve(providerId: String, type: ProviderType, modelId: String): ModelMetadata =
         withContext(Dispatchers.IO) {
             val catalog = loadCatalog()
             val auto = findMetadata(catalog, type, modelId) ?: default(type, modelId)
@@ -54,12 +62,12 @@ class ModelMetadataService @Inject constructor(
         }
 
     /** 仅按目录/内置规则识别（不含自定义覆盖），供「手动添加模型」自动填充与重置为默认元数据。 */
-    suspend fun resolveAuto(type: ProviderType, modelId: String): ModelMetadata =
+    override suspend fun resolveAuto(type: ProviderType, modelId: String): ModelMetadata =
         withContext(Dispatchers.IO) {
             findMetadata(loadCatalog(), type, modelId) ?: default(type, modelId)
         }
 
-    suspend fun resolveAll(providerId: String, type: ProviderType, modelIds: List<String>): Map<String, ModelMetadata> =
+    override suspend fun resolveAll(providerId: String, type: ProviderType, modelIds: List<String>): Map<String, ModelMetadata> =
         withContext(Dispatchers.IO) {
             val catalog = loadCatalog()
             modelIds.associateWith { modelId ->

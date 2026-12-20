@@ -1,10 +1,10 @@
 package com.aicode.feature.plugin.runtime
 
-import com.aicode.feature.agent.data.local.entity.ChatSessionEntity
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.model.AgentImage
 import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.model.AgentMode
+import com.aicode.feature.agent.domain.model.ChatSession
 import com.aicode.feature.agent.domain.provider.RetryErrorKind
 import com.aicode.feature.agent.domain.session.SessionUseCase
 import com.aicode.feature.agent.domain.workflow.AgentEvent
@@ -16,7 +16,7 @@ import com.aicode.feature.agent.domain.workflow.TurnPersistence
 import com.aicode.feature.agent.domain.workflow.WorkflowTurnContext
 import com.aicode.feature.agent.domain.workflow.WorkflowNotFoundException
 import com.aicode.feature.plugin.domain.InstalledPlugin
-import com.aicode.feature.plugin.domain.LocalizedText
+import com.aicode.core.plugin.LocalizedText
 import com.aicode.feature.plugin.domain.PluginContent
 import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.plugin.domain.PluginRuntime
@@ -120,7 +120,7 @@ class PluginAgentWorkflowAdapterTest {
         )
     )
 
-    private fun sampleSession(workflowState: String? = """{"threadId":"thr-1"}""") = ChatSessionEntity(
+    private fun sampleSession(workflowState: String? = """{"threadId":"thr-1"}""") = ChatSession(
         id = "sess-1",
         title = "Test",
         createdAt = 1L,

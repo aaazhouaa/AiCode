@@ -31,10 +31,14 @@ import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.isDynamicColorSupported
 import com.aicode.core.ui.AppSwitch
 import com.aicode.core.ui.ContentWidth
-import com.aicode.feature.settings.data.repository.AppThemeMode
+import com.aicode.feature.settings.domain.model.AppThemeMode
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.Package
+import com.aicode.core.ui.SettingsDivider
+import com.aicode.core.ui.SettingsGroup
+import com.aicode.core.ui.SettingsGroupHeader
+import com.aicode.core.ui.SettingsRow
 
 @Composable
 internal fun AppearanceSettingsSection(

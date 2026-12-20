@@ -39,6 +39,7 @@ import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.BatchDeleteConfirmDialog
 import com.aicode.core.ui.FloatingSelectionBar
 import com.aicode.core.ui.ListSelectionState
+import com.aicode.core.ui.McpPill
 import com.aicode.core.ui.SelectionActionButton
 import com.aicode.core.ui.SelectionActionIconButton
 import com.aicode.core.ui.SwipeToDeleteRow
@@ -48,6 +49,9 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Trash2
 import compose.icons.feathericons.Users
+import com.aicode.core.ui.CollapsibleGroupHeader
+import com.aicode.core.ui.LazyGroupItem
+import com.aicode.core.ui.SettingsGroup
 
 /**
  * 子代理二级页：与「技能」一致的折叠分组列表——「当前项目 / 全局」两组各自可折叠，
@@ -182,8 +186,8 @@ internal fun SubAgentsSection(
                         items = projectAgents,
                         key = { _, entry -> "project:${entry.name}" },
                         contentType = { _, _ -> "agent-row" }
-                    ) { index, entry ->
-                        LazyGroupItem(index = index, lastIndex = projectAgents.lastIndex) {
+                    ) { _, entry ->
+                        LazyGroupItem {
                             SubAgentRow(
                                 entry = entry,
                                 onDelete = { onDelete(entry) },
@@ -214,8 +218,8 @@ internal fun SubAgentsSection(
                         items = globalAgents,
                         key = { _, entry -> "global:${entry.name}" },
                         contentType = { _, _ -> "agent-row" }
-                    ) { index, entry ->
-                        LazyGroupItem(index = index, lastIndex = globalAgents.lastIndex) {
+                    ) { _, entry ->
+                        LazyGroupItem {
                             SubAgentRow(
                                 entry = entry,
                                 onDelete = { onDelete(entry) },
@@ -242,8 +246,8 @@ internal fun SubAgentsSection(
                         items = pluginAgents,
                         key = { _, entry -> "plugin:${entry.name}" },
                         contentType = { _, _ -> "agent-row" }
-                    ) { index, entry ->
-                        LazyGroupItem(index = index, lastIndex = pluginAgents.lastIndex) {
+                    ) { _, entry ->
+                        LazyGroupItem {
                             SubAgentRow(
                                 entry = entry,
                                 onDelete = {},

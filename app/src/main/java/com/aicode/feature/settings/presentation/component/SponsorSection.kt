@@ -58,7 +58,6 @@ import com.aicode.core.ui.MARKDOWN_MAX_EDGE
 import com.aicode.core.ui.THUMBNAIL_MAX_EDGE
 import com.aicode.core.ui.decodeSampledBitmap
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.plugin.presentation.currentLanguageTag
 import com.aicode.feature.settings.data.remote.SponsorMethod
 import com.aicode.feature.settings.data.remote.SponsorUser
 import com.aicode.feature.settings.presentation.SponsorUiState
@@ -74,6 +73,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
 import okhttp3.Request
+import com.aicode.core.ui.SettingsDivider
+import com.aicode.core.ui.SettingsEmptyState
+import com.aicode.core.ui.SettingsGroup
+import com.aicode.core.ui.SettingsGroupHeader
+import com.aicode.core.ui.SettingsRow
+import com.aicode.core.ui.openUrl
 
 @Composable
 internal fun SponsorSectionHost(viewModel: SponsorViewModel) {

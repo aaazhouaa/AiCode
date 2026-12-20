@@ -7,6 +7,16 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aicode.core.datastore.preferencesCorruptionHandler
+import com.aicode.feature.agent.domain.model.AgentMode
+import com.aicode.feature.agent.domain.preferences.AgentRuntimeSettings
+import com.aicode.feature.agent.domain.preferences.SessionModeMemory
+import com.aicode.feature.agent.domain.provider.RetryBackoff
+import com.aicode.feature.execution.domain.DEFAULT_SFTP_CHANNEL_LIMIT
+import com.aicode.feature.settings.domain.model.DefaultSessionMode
+import com.aicode.feature.settings.domain.model.StartupSessionMode
+import com.aicode.feature.settings.domain.model.explicitMode
+import com.aicode.feature.settings.domain.model.resolveNewSessionMode
+import com.aicode.feature.workspace.domain.WorkspaceRemovalSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -19,31 +29,29 @@ private val Context.generalDataStore by preferencesDataStore(
     corruptionHandler = preferencesCorruptionHandler
 )
 
-/** 远程模式下并发的 SFTP 通道上限：默认 3，最多 20。 */
-internal const val DEFAULT_SFTP_CHANNEL_LIMIT = 3
+/** 远程模式下并发的 SFTP 通道上限范围；默认值见 execution 的 [com.aicode.feature.execution.domain.SshTuning]。 */
 internal const val MIN_SFTP_CHANNEL_LIMIT = 1
 internal const val MAX_SFTP_CHANNEL_LIMIT = 20
+
+/** 重试基础延迟与最大延迟的可调上限（秒）。 */
+internal const val MAX_RETRY_DELAY_SEC = 3600
+
+/** 重试退避首次等待默认 1 秒、单次上限默认 10 秒，与 DEFAULT_RETRY_BACKOFF 一致。 */
+internal const val DEFAULT_RETRY_BASE_DELAY_SEC = 1
+internal const val DEFAULT_RETRY_MAX_DELAY_SEC = 10
 
 /** 每个会话同时运行的子代理上限：默认 20，可调范围 1..100。 */
 internal const val DEFAULT_SUBAGENT_MAX_RUNNING = 20
 internal const val MIN_SUBAGENT_MAX_RUNNING = 1
 internal const val MAX_SUBAGENT_MAX_RUNNING = 100
 
-/** App 启动（含切换工作区）时进入哪个会话。 */
-enum class StartupSessionMode {
-    /** 新开会话：复用当前工作区里还没发过消息的空会话，否则新建。 */
-    NEW_SESSION,
-
-    /** 打开最近会话：直接进入最近更新的会话，该工作区还没有会话时才新建。 */
-    RECENT_SESSION
-}
-
 /**
  * 「偏好设置」里的用户偏好。
  *
  * 包括：拉取模型成功后是否自动移除远端已不存在的本地模型（默认开启）、
- * 启动时进入新会话还是最近会话（默认新开会话）、首字 / 数据块间隔超时（秒）、
- * 网络请求的最大重试次数（默认 6）、回车发送、思考卡片是否默认展开（默认开启）、
+ * 启动时进入新会话还是最近会话（默认新开会话）、新会话的初始模式（默认 BUILD，可选 PLAN / AUTO 或记住上次手动切换的模式）、
+ * 首字 / 数据块间隔超时（秒）、
+ * 网络请求的最大重试次数（默认 6）与重试退避的基础 / 最大延迟（默认 1 秒 / 10 秒）、回车发送、思考卡片是否默认展开（默认开启）、
  * 自动压缩阈值、sendFile 单个文件大小上限（默认 100MB）、
  * 移除外部本地工作区时是否一并删除其聊天记录（默认关闭）、
  * 远程模式下并发的 SFTP 通道上限（默认 3），
@@ -53,13 +61,17 @@ enum class StartupSessionMode {
 @Singleton
 class GeneralSettingsRepository @Inject constructor(
     @param:ApplicationContext private val context: Context
-) {
+) : AgentRuntimeSettings, WorkspaceRemovalSettings, SessionModeMemory {
     private companion object {
         val AUTO_REMOVE_STALE_MODELS_KEY = booleanPreferencesKey("auto_remove_stale_models")
         val STARTUP_SESSION_MODE_KEY = stringPreferencesKey("startup_session_mode")
+        val DEFAULT_SESSION_MODE_KEY = stringPreferencesKey("default_session_mode")
+        val LAST_SESSION_MODE_KEY = stringPreferencesKey("last_session_mode")
         val FIRST_BYTE_TIMEOUT_SEC_KEY = intPreferencesKey("first_byte_timeout_sec")
         val STREAM_IDLE_TIMEOUT_SEC_KEY = intPreferencesKey("stream_idle_timeout_sec")
         val MAX_NETWORK_RETRIES_KEY = intPreferencesKey("max_network_retries")
+        val RETRY_BASE_DELAY_SEC_KEY = intPreferencesKey("retry_base_delay_sec")
+        val RETRY_MAX_DELAY_SEC_KEY = intPreferencesKey("retry_max_delay_sec")
         val SFTP_CHANNEL_LIMIT_KEY = intPreferencesKey("sftp_channel_limit")
         val SUBAGENT_MAX_RUNNING_KEY = intPreferencesKey("subagent_max_running")
         val ENTER_TO_SEND_KEY = booleanPreferencesKey("enter_to_send")
@@ -115,7 +127,7 @@ class GeneralSettingsRepository @Inject constructor(
     }
 
     /** 切换到工作区前读一次偏好，避免在会话初始化路径上多开一条收集流。 */
-    suspend fun startupSessionMode(): StartupSessionMode = startupSessionModeFlow.first()
+    override suspend fun startupSessionMode(): StartupSessionMode = startupSessionModeFlow.first()
 
     /** 备份快照：当前自动对齐开关。 */
     suspend fun autoRemoveStaleModelsSnapshot(): Boolean = autoRemoveStaleModelsFlow.first()
@@ -131,6 +143,40 @@ class GeneralSettingsRepository @Inject constructor(
         setStartupSessionMode(
             StartupSessionMode.entries.firstOrNull { it.name == mode } ?: StartupSessionMode.NEW_SESSION
         )
+    }
+
+    /** 新会话初始模式偏好流；未设置或值无法识别时回退到 [DefaultSessionMode.BUILD]。 */
+    val defaultSessionModeFlow: Flow<DefaultSessionMode> = context.generalDataStore.data.map { prefs ->
+        DefaultSessionMode.entries.firstOrNull { it.name == prefs[DEFAULT_SESSION_MODE_KEY] } ?: DefaultSessionMode.BUILD
+    }
+
+    suspend fun setDefaultSessionMode(mode: DefaultSessionMode) {
+        context.generalDataStore.edit { it[DEFAULT_SESSION_MODE_KEY] = mode.name }
+    }
+
+    /** 用户上次在工具栏手动切到的模式；从未切换过或值无法识别时为 null。 */
+    private val lastSessionModeFlow: Flow<AgentMode?> = context.generalDataStore.data.map { prefs ->
+        AgentMode.entries.firstOrNull { it.name == prefs[LAST_SESSION_MODE_KEY] }
+    }
+
+    /** 新建会话前读取一次初始模式。 */
+    override suspend fun newSessionMode(): AgentMode =
+        resolveNewSessionMode(defaultSessionModeFlow.first(), lastSessionModeFlow.first())
+
+    /** 偏好里显式固定的新会话模式；「记住上次选择」时为 null。 */
+    override suspend fun explicitSessionMode(): AgentMode? = defaultSessionModeFlow.first().explicitMode()
+
+    /** 用户在工具栏手动切换模式后记录，供「记住上次选择」沿用。 */
+    override suspend fun rememberUserMode(mode: AgentMode) {
+        context.generalDataStore.edit { it[LAST_SESSION_MODE_KEY] = mode.name }
+    }
+
+    /** 备份快照：当前新会话初始模式偏好名。 */
+    suspend fun defaultSessionModeSnapshot(): String = defaultSessionModeFlow.first().name
+
+    /** 从备份还原新会话初始模式；旧备份无此字段（null）或值无法识别时回退 BUILD。 */
+    suspend fun restoreDefaultSessionMode(mode: String?) {
+        setDefaultSessionMode(DefaultSessionMode.entries.firstOrNull { it.name == mode } ?: DefaultSessionMode.BUILD)
     }
 
     /** 首字超时（秒）；0 表示不限制，未设置时回退到 300 秒。 */
@@ -152,10 +198,10 @@ class GeneralSettingsRepository @Inject constructor(
     }
 
     /** 装配 provider 前读取一次首字超时（毫秒）；0 表示不限制。 */
-    suspend fun firstByteTimeoutMs(): Long = firstByteTimeoutSecFlow.first() * 1000L
+    override suspend fun firstByteTimeoutMs(): Long = firstByteTimeoutSecFlow.first() * 1000L
 
     /** 装配 provider 前读取一次数据块间隔超时（毫秒）；0 表示不限制。 */
-    suspend fun streamIdleTimeoutMs(): Long = streamIdleTimeoutSecFlow.first() * 1000L
+    override suspend fun streamIdleTimeoutMs(): Long = streamIdleTimeoutSecFlow.first() * 1000L
 
     /** 备份快照：两个超时设置（秒）。 */
     suspend fun firstByteTimeoutSecSnapshot(): Int = firstByteTimeoutSecFlow.first()
@@ -200,15 +246,48 @@ class GeneralSettingsRepository @Inject constructor(
     }
 
     /** 派发子代理前读取一次并发上限。 */
-    suspend fun subagentMaxRunning(): Int = subagentMaxRunningFlow.first()
+    override suspend fun subagentMaxRunning(): Int = subagentMaxRunningFlow.first()
 
     /** 装配 provider 前读取一次最大重试次数。 */
-    suspend fun maxNetworkRetries(): Int = maxNetworkRetriesFlow.first()
+    override suspend fun maxNetworkRetries(): Int = maxNetworkRetriesFlow.first()
 
     /** 备份快照：最大重试次数。 */
     suspend fun maxNetworkRetriesSnapshot(): Int = maxNetworkRetriesFlow.first()
 
     suspend fun restoreMaxNetworkRetries(count: Int) = setMaxNetworkRetries(count)
+
+    /** 重试退避的首次等待（秒），之后逐次翻倍；未设置时回退到 1。 */
+    val retryBaseDelaySecFlow: Flow<Int> = context.generalDataStore.data.map {
+        (it[RETRY_BASE_DELAY_SEC_KEY] ?: DEFAULT_RETRY_BASE_DELAY_SEC).coerceIn(0, MAX_RETRY_DELAY_SEC)
+    }
+
+    /** 重试退避的单次等待上限（秒）；未设置时回退到 10。 */
+    val retryMaxDelaySecFlow: Flow<Int> = context.generalDataStore.data.map {
+        (it[RETRY_MAX_DELAY_SEC_KEY] ?: DEFAULT_RETRY_MAX_DELAY_SEC).coerceIn(0, MAX_RETRY_DELAY_SEC)
+    }
+
+    suspend fun setRetryBaseDelaySec(sec: Int) {
+        context.generalDataStore.edit { it[RETRY_BASE_DELAY_SEC_KEY] = sec.coerceIn(0, MAX_RETRY_DELAY_SEC) }
+    }
+
+    suspend fun setRetryMaxDelaySec(sec: Int) {
+        context.generalDataStore.edit { it[RETRY_MAX_DELAY_SEC_KEY] = sec.coerceIn(0, MAX_RETRY_DELAY_SEC) }
+    }
+
+    /** 装配 provider 前读取一次重试退避参数（毫秒）。 */
+    override suspend fun retryBackoff(): RetryBackoff = RetryBackoff(
+        baseDelayMs = retryBaseDelaySecFlow.first() * 1000L,
+        maxDelayMs = retryMaxDelaySecFlow.first() * 1000L
+    )
+
+    /** 备份快照：重试退避的基础 / 最大延迟（秒）。 */
+    suspend fun retryBaseDelaySecSnapshot(): Int = retryBaseDelaySecFlow.first()
+
+    suspend fun retryMaxDelaySecSnapshot(): Int = retryMaxDelaySecFlow.first()
+
+    suspend fun restoreRetryBaseDelaySec(sec: Int) = setRetryBaseDelaySec(sec)
+
+    suspend fun restoreRetryMaxDelaySec(sec: Int) = setRetryMaxDelaySec(sec)
 
     /** 回车键是否直接发送消息；默认关闭（回车换行，由发送按钮发送）。 */
     val enterToSendFlow: Flow<Boolean> =
@@ -219,7 +298,7 @@ class GeneralSettingsRepository @Inject constructor(
     }
 
     /** 思考卡片是否默认展开正文；默认开启。 */
-    val autoExpandReasoningFlow: Flow<Boolean> =
+    override val autoExpandReasoningFlow: Flow<Boolean> =
         context.generalDataStore.data.map { it[AUTO_EXPAND_REASONING_KEY] ?: true }
 
     suspend fun setAutoExpandReasoning(enabled: Boolean) {
@@ -236,7 +315,7 @@ class GeneralSettingsRepository @Inject constructor(
     }
 
     /** 压缩前读取一次触发阈值百分比。 */
-    suspend fun compactionThresholdPercent(): Int = compactionThresholdPercentFlow.first()
+    override suspend fun compactionThresholdPercent(): Int = compactionThresholdPercentFlow.first()
 
     /** 备份快照：回车发送开关与压缩阈值。 */
     suspend fun enterToSendSnapshot(): Boolean = enterToSendFlow.first()
@@ -248,7 +327,7 @@ class GeneralSettingsRepository @Inject constructor(
     suspend fun restoreCompactionThresholdPercent(percent: Int) = setCompactionThresholdPercent(percent)
 
     /** sendFile 单个文件大小上限（MB）；默认 100，下限 1，不设上限。 */
-    val sendFileMaxSizeMbFlow: Flow<Int> = context.generalDataStore.data.map {
+    override val sendFileMaxSizeMbFlow: Flow<Int> = context.generalDataStore.data.map {
         (it[SENDFILE_MAX_SIZE_MB_KEY] ?: DEFAULT_SENDFILE_MAX_SIZE_MB).coerceAtLeast(1)
     }
 
@@ -266,7 +345,7 @@ class GeneralSettingsRepository @Inject constructor(
     }
 
     /** 启动 goal 循环前读取一次轮次上限。 */
-    suspend fun goalMaxTurns(): Int = goalMaxTurnsFlow.first()
+    override suspend fun goalMaxTurns(): Int = goalMaxTurnsFlow.first()
 
     /** goal 自主循环 token 预算（输入+输出累计）；默认 500000，下限 1000。 */
     val goalMaxTokensFlow: Flow<Int> = context.generalDataStore.data.map {
@@ -278,10 +357,10 @@ class GeneralSettingsRepository @Inject constructor(
     }
 
     /** 启动 goal 循环前读取一次 token 预算。 */
-    suspend fun goalMaxTokens(): Int = goalMaxTokensFlow.first()
+    override suspend fun goalMaxTokens(): Int = goalMaxTokensFlow.first()
 
     /** 执行 sendFile 前读取一次单个文件大小上限（MB）。 */
-    suspend fun sendFileMaxSizeMb(): Int = sendFileMaxSizeMbFlow.first()
+    override suspend fun sendFileMaxSizeMb(): Int = sendFileMaxSizeMbFlow.first()
 
     /** 备份快照：sendFile 单个文件大小上限。 */
     suspend fun sendFileMaxSizeMbSnapshot(): Int = sendFileMaxSizeMbFlow.first()
@@ -289,7 +368,7 @@ class GeneralSettingsRepository @Inject constructor(
     suspend fun restoreSendFileMaxSizeMb(mb: Int) = setSendFileMaxSizeMb(mb)
 
     /** 移除外部本地工作区时是否一并删除其聊天记录；默认关闭（仅解除关联、保留聊天记录）。 */
-    val deleteExternalWorkspaceSessionsFlow: Flow<Boolean> =
+    override val deleteExternalWorkspaceSessionsFlow: Flow<Boolean> =
         context.generalDataStore.data.map { it[DELETE_EXTERNAL_WORKSPACE_SESSIONS_KEY] ?: false }
 
     suspend fun setDeleteExternalWorkspaceSessions(enabled: Boolean) {
@@ -297,7 +376,7 @@ class GeneralSettingsRepository @Inject constructor(
     }
 
     /** 移除外部工作区前读取一次该偏好。 */
-    suspend fun deleteExternalWorkspaceSessions(): Boolean = deleteExternalWorkspaceSessionsFlow.first()
+    override suspend fun deleteExternalWorkspaceSessions(): Boolean = deleteExternalWorkspaceSessionsFlow.first()
 
     /** 「提示词」页公告已展示内容的哈希；无值表示从未展示过。 */
     val promptsAnnouncementShownHashFlow: Flow<String?> = context.generalDataStore.data.map { prefs ->

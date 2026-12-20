@@ -1,8 +1,10 @@
 package com.aicode.feature.settings.data.remote
 
 import android.content.Context
+import com.aicode.R
 import com.aicode.core.net.AppProxy
-import com.aicode.feature.settings.data.repository.buildDownloadUrl
+import com.aicode.core.net.GitHubMirrorLookup
+import com.aicode.core.net.applyGitHubMirror
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -13,6 +15,7 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -31,7 +34,7 @@ sealed interface ApkDownloadResult {
 }
 
 /**
- * 更新包下载：默认先走镜像源加速，失败自动回退直连 GitHub 重试一次。
+ * 更新包下载：偏好设置里配置了 GitHub 加速镜像时先走镜像，失败自动回退直连 GitHub 重试一次。
  *
  * 与 [UpdateCheckService] 一样必须挂 [AppProxy.okHttpAuthenticator]——OkHttp 默认不响应代理的
  * 407 质询，漏挂会让配了代理的用户下载必然失败（检测却正常，现象很迷惑）。
@@ -41,7 +44,8 @@ sealed interface ApkDownloadResult {
  */
 @Singleton
 class ApkDownloader @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    private val mirrorLookup: GitHubMirrorLookup
 ) {
     private val client by lazy {
         OkHttpClient.Builder()
@@ -52,14 +56,13 @@ class ApkDownloader @Inject constructor(
     }
 
     /**
-     * 下载 [url] 指向的更新包。[mirror] 非空且合法时先试镜像，再回退直连。
+     * 下载 [url] 指向的更新包。偏好设置里的镜像非空且合法时先试镜像，再回退直连。
      *
      * [expectedSize] / [expectedSha256] 任一不符都视为该地址失败（继续换下一个地址），
      * 因为镜像返回 HTML 错误页或半截文件时 HTTP 状态码可能仍是 200。
      */
     suspend fun download(
         url: String,
-        mirror: String,
         fileName: String,
         expectedSize: Long,
         expectedSha256: String?,
@@ -71,7 +74,7 @@ class ApkDownloader @Inject constructor(
         val dest = File(dir, fileName)
 
         val candidates = buildList {
-            buildDownloadUrl(url, mirror).takeIf { it != url }?.let(::add)
+            applyGitHubMirror(url, mirrorLookup.mirror.first()).takeIf { it != url }?.let(::add)
             add(url)
         }
 
@@ -81,7 +84,8 @@ class ApkDownloader @Inject constructor(
                 fetch(candidate, dest, expectedSize, expectedSha256, onProgress)
             }
             result.getOrNull()?.let { return@withContext ApkDownloadResult.Success(dest, it) }
-            lastError = result.exceptionOrNull()?.message.orEmpty().ifBlank { UNKNOWN_ERROR }
+            lastError = result.exceptionOrNull()?.message.orEmpty()
+                .ifBlank { context.getString(R.string.about_update_download_failed) }
             dest.delete()
         }
         ApkDownloadResult.Failure(lastError)
@@ -106,7 +110,7 @@ class ApkDownloader @Inject constructor(
             override fun onResponse(call: Call, response: Response) {
                 try {
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                    val body = response.body ?: throw IOException("响应体为空")
+                    val body = response.body ?: throw IOException(context.getString(R.string.update_error_empty_body))
                     // 镜像可能不给 Content-Length，退回 API 报的大小用于进度显示
                     val total = body.contentLength().takeIf { it > 0 } ?: expectedSize
                     val digest = MessageDigest.getInstance("SHA-256")
@@ -132,11 +136,11 @@ class ApkDownloader @Inject constructor(
                     }
                     onProgress(read, total)
                     if (expectedSize > 0 && read != expectedSize) {
-                        throw IOException("安装包大小不符（$read/$expectedSize）")
+                        throw IOException(context.getString(R.string.update_error_size_mismatch, read, expectedSize))
                     }
                     val sha = digest.digest().joinToString("") { "%02x".format(it) }
                     if (!expectedSha256.isNullOrBlank() && !sha.equals(expectedSha256, ignoreCase = true)) {
-                        throw IOException("安装包摘要校验未通过")
+                        throw IOException(context.getString(R.string.update_error_digest_mismatch))
                     }
                     cont.resume(sha)
                 } catch (e: Exception) {
@@ -153,6 +157,5 @@ class ApkDownloader @Inject constructor(
         const val CONNECT_TIMEOUT_SECONDS = 15L
         const val READ_TIMEOUT_SECONDS = 30L
         const val PROGRESS_INTERVAL_MS = 100L
-        const val UNKNOWN_ERROR = "下载失败"
     }
 }

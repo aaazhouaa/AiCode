@@ -27,6 +27,12 @@ if (keystorePropertiesFile.exists()) {
 // 不读 --dirty：未提交改动的标记会让 versionName 随工作区状态变化，进而让配置缓存每次改动后失效。
 // providers.exec 而非 Runtime.exec：配置缓存要求配置阶段的外部进程调用登记为 provider 输入，
 // 直接 fork 会让缓存条目被丢弃（external process started）。
+// GitHub Actions 的 tag 构建直接取 GITHUB_REF（refs/tags/v1.14.0 -> 1.14.0）：同一提交可挂多个
+// tag（如 v1.14.0 与 v1.14.0-rc8），git describe 不保证选中触发构建的那个 tag。
+val gitHubTagVersion = providers.environmentVariable("GITHUB_REF").getOrElse("")
+    .takeIf { it.startsWith("refs/tags/v") }
+    ?.removePrefix("refs/tags/v")
+    ?.takeIf { it.isNotEmpty() }
 val gitTagOutput = providers.exec {
     workingDir = rootProject.projectDir
     commandLine("git", "describe", "--tags", "--abbrev=0")
@@ -35,7 +41,9 @@ val gitTagOutput = providers.exec {
 
 val fallbackVersionName = providers.gradleProperty("aicode.fallbackVersionName").getOrElse("1.14.0")
 
-fun gitVersionName(): String = try {
+fun gitVersionName(): String = gitHubTagVersion?.let { raw ->
+    Regex("""^(\d+\.\d+\.\d+)""").find(raw)?.groupValues?.get(1)
+} ?: try {
     // 非 v 前缀的 tag（如 release-1.2.3）不参与解析，走兜底值。
     Regex("""^v(\d+\.\d+\.\d+)""").find(gitTagOutput.get().trim())?.groupValues?.get(1)
         ?: fallbackVersionName
@@ -191,8 +199,6 @@ android {
         aidl = true
     }
 
-
-
     packaging {
         jniLibs {
             // 必须 true：默认（false）下 .so 不解压、直接从 APK 映射，nativeLibraryDir 会是空目录，
@@ -241,6 +247,11 @@ android {
         unitTests.isReturnDefaultValues = true
         // Robolectric（迁移测试）需要真实 Android resources
         unitTests.isIncludeAndroidResources = true
+        // 单测全部跑在同一个 Test worker JVM 里：Robolectric sandbox + Compose + MockK 的存活集实测
+        // 已贴近 Gradle 默认的 512m 上限（GC 后仍约 480MB），再多一点分配就 OOM——CI 曾在
+        // PluginWorkflowAttachmentRegistryTest 上整类 OutOfMemoryError。给 worker 留足余量；
+        // 16GB runner 上 daemon（≤7g 堆 + 1g metaspace）+ 这个 worker 仍在内存预算内。
+        unitTests.all { it.maxHeapSize = "2g" }
     }
 
     // 迁移测试（MigrationTestHelper）在 Robolectric 下从合并后的 assets 读 Room 导出的 schema，

@@ -37,7 +37,7 @@ plugin__<清洗后的插件ID>__<清洗后的工具id>
 | `javascript` | `node <entry>` | `.js`、`.mjs`、`.cjs` |
 | `python` | `python3 <entry>` | `.py` |
 
-可使用 `command` 覆盖启动命令；数组直接交给 `execve`，不经 shell。入口文件最大 512 KiB，工作目录为插件自身的安装目录。
+可使用 `command` 覆盖启动命令；数组直接交给 `execve`，不经 shell。入口文件最大 2 MiB，工作目录为插件自身的安装目录。
 
 `resident: true` 表示进程不参与 10 分钟空闲回收。插件停用、卸载、版本替换或 App 进程结束时仍会关闭。常驻进程会持续占用内存和容器资源，仅在确需常驻服务时启用。
 
@@ -126,7 +126,7 @@ TypeScript SDK 负责消息收发；使用其他语言或自行接入协议时�
 | `host.fs.readBinary` | `{path}` | `{base64, size}`；单次最多 512 KiB |
 | `host.fs.writeBinary` | `{path, base64}` | Base64 写入；解码后最多 1 MiB |
 
-宿主文件接口的路径规则与[页面文件接口](/advanced/plugin/ui-pages#文件)相同，支持真实路径、`~` 和 `data://`。进程另有 `AICODE_DATA_DIR` 与 `AICODE_WORKSPACE` 环境变量；SSH 模式下，`host.fs.*` 操作远端路径，进程自身的文件操作仍发生在手机容器。
+宿主文件接口的路径规则与[页面文件接口](/advanced/plugin/ui-pages#文件)相同，支持真实路径、`~` 和 `data://`。进程另有 `AICODE_DATA_DIR` 与 `AICODE_WORKSPACE` 环境变量；偏好设置里配置了 GitHub 加速镜像时还会下发 `AICODE_GITHUB_MIRROR`（用法见[系统、密钥与网络](#系统、密钥与网络)）；SSH 模式下，`host.fs.*` 操作远端路径，进程自身的文件操作仍发生在手机容器。
 
 ### 命令与终端
 
@@ -184,6 +184,16 @@ TypeScript SDK 负责消息收发；使用其他语言或自行接入协议时�
 
 `host.http.request` 只接受 http/https；URL 最长 4096 字符，headers 最多 64 项且禁止 Host/Content-Length 等受控头，请求体与响应体各最多 1 MiB，超时 1–60 秒。
 
+插件要从 GitHub 下载文件（Release 资产、raw 文件）时，用 SDK 的 `githubUrl(url)` 套上宿主偏好设置里的加速镜像，不必自己维护镜像列表：
+
+```ts
+import { githubUrl } from '@jieapi/plugin-sdk';
+
+const res = await fetch(githubUrl('https://github.com/owner/repo/releases/download/v1.0.0/tool.zip'));
+```
+
+镜像前缀经环境变量 `AICODE_GITHUB_MIRROR` 在进程启动时下发，改了设置后要重启插件进程才刷新；未配置时 `githubUrl` 原样返回。它只改写 `github.com`、`raw.githubusercontent.com`、`objects.githubusercontent.com`、`codeload.github.com` 上的地址，`api.github.com` 不走镜像。
+
 ### 工具与 MCP
 
 | 方法 | 参数 | 返回 / 限制 |
@@ -199,7 +209,7 @@ TypeScript SDK 负责消息收发；使用其他语言或自行接入协议时�
 | 接口 | 参考文档 |
 | --- | --- |
 | `host.model.*`：模型列表、句柄与流式请求 | [模型句柄与流式调用](/advanced/plugin/model-handles#页面与进程接口) |
-| `host.providers.*`：维护本插件提供商的模型与凭据 | [模型与凭据维护](/advanced/plugin/shizuku-providers#由插件维护模型与凭据) |
+| `host.providers.*`：运行时注册提供商并维护模型与凭据 | [运行时注册提供商](/advanced/plugin/shizuku-providers#插件提供商) |
 | `host.shizuku.exec`：Android 系统命令 | [Shizuku](/advanced/plugin/shizuku-providers#shizuku) |
 | `host.overlay.*`：系统浮层管理与消息 | [进程接口](/advanced/plugin/overlay#进程接口) |
 
@@ -433,6 +443,7 @@ handler 返回 `{ data, offset, size, eof, mimeType? }`，规则与 `host.workfl
 | --- | --- |
 | 工具范围 | 只允许内置与 MCP 工具；`plugin__` 前缀返回 `TOOL_NOT_ALLOWED`，未知工具返回 `TOOL_NOT_FOUND` |
 | 会话型工具 | `askUserQuestion`、`planMode`、`goalStatus`、`todo`、`task`、`messageParent` 依赖聊天会话，经此执行返回 `TOOL_NOT_ALLOWED` |
+| Shizuku | 执行 `Shizuku` 工具与 `host.shizuku.exec` 走同一道插件级授权：清单未声明 `contributes.shizuku` 返回 `SHIZUKU_NOT_DECLARED`，使用者未在插件详情中授权返回 `SHIZUKU_NOT_AUTHORIZED`；不会进入策略评估，也不会挂起审批 |
 | 会话命名空间 | `sessionId` 缺省 `plugin:<插件ID>`，只能使用该会话或它的 `:` 子会话，其它值返回 `SESSION_FORBIDDEN` |
 | 上下文 | `context` 支持 `path`、`selection`、`language`；`projectRoot` 始终是当前工作区 |
 | 超时 | `timeoutMs` 默认 120000，范围 1000–600000，同时约束等待授权与执行本身 |
@@ -454,7 +465,7 @@ handler 返回 `{ data, offset, size, eof, mimeType? }`，规则与 `host.workfl
 
 使用者点击后调用 `host.tools.resolve({requestId, choice})`，`choice` 为 `once` / `always` / `reject`；`always` 仅在 `rememberablePatterns` 非空时有效。`pending` 只返回指定会话的请求，`resolve` 只接受当前插件会话命名空间内的请求。
 
-等待授权超时返回 `TOOL_APPROVAL_TIMEOUT`，执行超时返回 `TOOL_TIMEOUT`，策略拒绝返回 `TOOL_DENIED`，使用者拒绝返回 `TOOL_USER_REJECTED`；请求已过期、已处理或不属于当前插件时返回 `APPROVAL_NOT_FOUND`。
+等待授权超时返回 `TOOL_APPROVAL_TIMEOUT`，执行超时返回 `TOOL_TIMEOUT`，策略拒绝返回 `TOOL_DENIED`，使用者拒绝返回 `TOOL_USER_REJECTED`；请求已过期、已处理或不属于当前插件时返回 `APPROVAL_NOT_FOUND`。等待 `Shizuku` 审批期间使用者收回了插件级授权，执行前会再次校验并返回 `SHIZUKU_NOT_AUTHORIZED`。
 
 工具调用绑定发起时的工作区与执行环境。评估或等待审批期间切换工作区、本地 / SSH 模式或 SSH 服务器，会使旧请求失效；应提示使用者在新环境重新发起，不要自动重试写操作。失效请求不会执行，也不会把「始终允许」写入新项目。
 
@@ -513,7 +524,7 @@ definePlugin({
 }
 ```
 
-在插件详情页点击「准备依赖」，宿主会按依赖输入文件和 lockfile 的指纹创建独立缓存，并在插件安装目录中建立引用；代码替换不会删除可复用的 `node_modules` 或 Python 虚拟环境。npm 只安装 `dependencies`，不会安装 `devDependencies`；使用 lockfile 时执行 `npm ci --omit=dev`，没有 lockfile 时执行 `npm install --omit=dev`。因此构建期 SDK、TypeScript 和 bundler 可以放在 `devDependencies`，不要求发布到运行时 npm registry；运行时实际需要的库必须放在 `dependencies`，并在构建时 external。Python runtime 会优先使用缓存虚拟环境中的解释器。准备结果会保存，刷新或重启后仍可识别；准备期间若插件已替换或卸载，旧任务的结果不会覆盖新安装的状态。容器缺少 node/npm 或 python3 时仅提示前往终端执行「环境安装」，不会自动安装系统包。
+在插件详情页点击「准备依赖」，宿主会按依赖输入文件和 lockfile 的指纹创建独立缓存，并在插件安装目录中建立引用；代码替换不会删除可复用的 `node_modules` 或 Python 虚拟环境。npm 只安装 `dependencies`，不会安装 `devDependencies`；使用 lockfile 时执行 `npm ci --omit=dev`，没有 lockfile 时执行 `npm install --omit=dev`。因此构建期 SDK、TypeScript 和 bundler 可以放在 `devDependencies`，不要求发布到运行时 npm registry；运行时实际需要的库必须放在 `dependencies`，并在构建时 external。Python runtime 会优先使用缓存虚拟环境中的解释器。准备命令在插件自己的终端标签里执行（终端默认隐藏这类标签），离开插件页后继续运行；准备结果会保存，刷新或重启后仍可识别；准备期间若插件已替换或卸载，旧任务的结果不会覆盖新安装的状态。容器缺少 node/npm 或 python3 时仅提示前往终端执行「环境安装」，不会自动安装系统包。
 
 ## 常驻与自启动
 

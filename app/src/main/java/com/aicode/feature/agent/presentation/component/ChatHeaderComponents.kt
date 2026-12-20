@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,12 +53,13 @@ import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.ThemeIcon
 import com.aicode.core.theme.ThemeIconRole
 import com.aicode.core.ui.BetaBuildBadge
+import com.aicode.core.ui.formatTokenCount
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.onboarding.domain.OnboardingStep
 import com.aicode.feature.onboarding.presentation.onboardingTarget
-import com.aicode.feature.plugin.domain.PluginUiEntry
-import com.aicode.feature.plugin.domain.PluginUiEntryKind
-import com.aicode.feature.plugin.presentation.pluginPageIcon
+import com.aicode.core.plugin.PluginUiEntry
+import com.aicode.core.plugin.PluginUiEntryKind
+import com.aicode.core.ui.pluginPageIcon
 import com.aicode.feature.settings.presentation.component.ModelLogoIcon
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
@@ -80,7 +83,8 @@ internal fun ChatHeader(
     onEnterTouchLock: () -> Unit = {},
     currentMode: AgentMode,
     onToggleMode: (AgentMode) -> Unit,
-    connectionState: com.aicode.feature.agent.domain.container.ConnectionState? = null,
+    connectionState: com.aicode.feature.execution.domain.ConnectionState? = null,
+    onReconnect: (() -> Unit)? = null,
     showMenuButton: Boolean = true,
     terminalActive: Boolean = false,
     gitActive: Boolean = false,
@@ -102,7 +106,7 @@ internal fun ChatHeader(
                     .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 大屏常驻侧栏时隐掉汉堡键：侧栏已经摆在左边，再给个开关反而困惑。
+                // 大屏常驻侧栏时这个按钮不再隐藏，而是切换侧栏展开 / 收起——平板用户也需要一屏纯对话。
                 if (showMenuButton) {
                     IconButton(
                         onClick = onOpenDrawer,
@@ -187,7 +191,7 @@ internal fun ChatHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    ConnectionIndicator(state = connectionState)
+                    ConnectionIndicator(state = connectionState, onReconnect = onReconnect)
                     TokenStats(
                         inputTokens = inputTokens,
                         outputTokens = outputTokens
@@ -277,6 +281,7 @@ private fun WorkbenchMenuItem(
     icon: ImageVector,
     label: String,
     active: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     DropdownMenuItem(
@@ -302,22 +307,24 @@ private fun WorkbenchMenuItem(
         } else {
             null
         },
+        enabled = enabled,
         onClick = onClick
     )
 }
 
 @Composable
 private fun ConnectionIndicator(
-    state: com.aicode.feature.agent.domain.container.ConnectionState
+    state: com.aicode.feature.execution.domain.ConnectionState,
+    onReconnect: (() -> Unit)?
 ) {
     val (dotColor, text) = when (state) {
-        com.aicode.feature.agent.domain.container.ConnectionState.CONNECTED ->
+        com.aicode.feature.execution.domain.ConnectionState.CONNECTED ->
             MaterialTheme.colorScheme.primary to stringResource(R.string.chat_ssh_connected)
-        com.aicode.feature.agent.domain.container.ConnectionState.CONNECTING ->
+        com.aicode.feature.execution.domain.ConnectionState.CONNECTING ->
             MaterialTheme.colorScheme.tertiary to stringResource(R.string.chat_ssh_connecting)
-        com.aicode.feature.agent.domain.container.ConnectionState.FAILED ->
+        com.aicode.feature.execution.domain.ConnectionState.FAILED ->
             MaterialTheme.colorScheme.error to stringResource(R.string.chat_ssh_failed)
-        com.aicode.feature.agent.domain.container.ConnectionState.DISCONNECTED ->
+        com.aicode.feature.execution.domain.ConnectionState.DISCONNECTED ->
             MaterialTheme.colorScheme.outline to stringResource(R.string.chat_ssh_disconnected)
     }
     Row(
@@ -337,6 +344,19 @@ private fun ConnectionIndicator(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (state == com.aicode.feature.execution.domain.ConnectionState.FAILED && onReconnect != null) {
+            TextButton(
+                onClick = onReconnect,
+                modifier = Modifier.height(24.dp),
+                contentPadding = PaddingValues(horizontal = Spacing.xs)
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_ssh_reconnect),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
     }
 }
 
@@ -353,13 +373,13 @@ private fun TokenStats(inputTokens: Int, outputTokens: Int) {
 
 @Composable
 internal fun RemoteConnectingPlaceholder(
-    state: com.aicode.feature.agent.domain.container.ConnectionState
+    state: com.aicode.feature.execution.domain.ConnectionState
 ) {
     val text = when (state) {
-        com.aicode.feature.agent.domain.container.ConnectionState.CONNECTING -> stringResource(R.string.chat_connecting_remote)
-        com.aicode.feature.agent.domain.container.ConnectionState.FAILED -> stringResource(R.string.chat_remote_connect_failed)
-        com.aicode.feature.agent.domain.container.ConnectionState.DISCONNECTED -> stringResource(R.string.chat_no_remote_connection)
-        com.aicode.feature.agent.domain.container.ConnectionState.CONNECTED -> ""
+        com.aicode.feature.execution.domain.ConnectionState.CONNECTING -> stringResource(R.string.chat_connecting_remote)
+        com.aicode.feature.execution.domain.ConnectionState.FAILED -> stringResource(R.string.chat_remote_connect_failed)
+        com.aicode.feature.execution.domain.ConnectionState.DISCONNECTED -> stringResource(R.string.chat_no_remote_connection)
+        com.aicode.feature.execution.domain.ConnectionState.CONNECTED -> ""
     }
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -369,7 +389,7 @@ internal fun RemoteConnectingPlaceholder(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            if (state == com.aicode.feature.agent.domain.container.ConnectionState.CONNECTING) {
+            if (state == com.aicode.feature.execution.domain.ConnectionState.CONNECTING) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(28.dp),
                     strokeWidth = 2.dp,

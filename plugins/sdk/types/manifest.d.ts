@@ -1,3 +1,40 @@
+/** `contributes.completions` 中的包内补全词表引用；按扩展名 / 文件名匹配编辑器文件。 */
+export interface PluginCompletionRef {
+  id: string;
+  /** 相对于 ZIP 根目录的 `.json` 路径，结构为 `{"words": ["..."]}`，单文件不超过 256 KiB。 */
+  file: string;
+  /** 不带点的小写扩展名。 */
+  extensions?: readonly string[];
+  /** 精确匹配的文件名。 */
+  filenames?: readonly string[];
+}
+
+/**
+ * `contributes.languageServers` 中的本地 LSP server。命令从容器 PATH 解析，不接受
+ * 包内或绝对/相对路径；声明不会安装、联网或启动进程。
+ */
+export interface PluginLanguageServerRef {
+  id: string;
+  name: LocalizedText;
+  /** LSP languageId，如 `go`、`typescriptreact`。 */
+  languageId: string;
+  /** 不带点的小写扩展名。 */
+  extensions?: readonly string[];
+  /** 精确匹配的文件名。 */
+  filenames?: readonly string[];
+  /** 非空 argv；首项是容器 PATH 中的简单命令名，后续项不能是路径。 */
+  command: readonly [string, ...string[]];
+  /** 透传给 LSP initialize，序列化后不超过 32 KiB。 */
+  initializationOptions?: Record<string, unknown>;
+  /** 透传给 workspace/configuration，序列化后不超过 32 KiB。 */
+  settings?: Record<string, unknown>;
+  /**
+   * 用户点按安装按钮时在本地容器执行的 argv；首项限包管理器，参数逐项加引号，不经过 shell。
+   * 声明本身不会安装；缺少启动命令时编辑器会提供安装入口。
+   */
+  install?: readonly [string, ...string[]];
+}
+
 /** `contributes.themes` 中的包内主题文件引用。 */
 export interface PluginThemeRef {
   id: string;
@@ -56,6 +93,26 @@ export interface ThemePackIconRoles {
   selected?: ThemePackColor;
 }
 
+export interface ThemePackEditorColors {
+  background: ThemePackColor;
+  foreground: ThemePackColor;
+  comment: ThemePackColor;
+  string: ThemePackColor;
+  keyword: ThemePackColor;
+  number: ThemePackColor;
+  function: ThemePackColor;
+  type: ThemePackColor;
+  variable: ThemePackColor;
+  constant: ThemePackColor;
+  operator: ThemePackColor;
+  selection?: ThemePackColor;
+}
+
+export interface ThemePackEditor {
+  light?: ThemePackEditorColors;
+  dark?: ThemePackEditorColors;
+}
+
 export interface ThemePackTerminal {
   background: ThemePackColor;
   foreground: ThemePackColor;
@@ -74,5 +131,6 @@ export type ThemePackSpec = { schemaVersion: 1; name: string } & AtLeastOne<{
   icons: Record<string, ThemePackIcon>;
   iconColors: AtLeastOne<{ light: ThemePackIconRoles; dark: ThemePackIconRoles }>;
   terminal: ThemePackTerminal;
+  editor: AtLeastOne<ThemePackEditor>;
   background: { file: string; opacity?: number };
 }>;

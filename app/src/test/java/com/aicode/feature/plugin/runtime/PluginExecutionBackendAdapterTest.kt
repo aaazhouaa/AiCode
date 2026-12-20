@@ -1,29 +1,29 @@
 package com.aicode.feature.plugin.runtime
 
-import com.aicode.feature.agent.domain.container.BuiltinLocalProotBackend
-import com.aicode.feature.agent.domain.container.BuiltinRemoteSshBackend
-import com.aicode.feature.agent.domain.container.CommandEvent
-import com.aicode.feature.agent.domain.container.ContainerInitState
-import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
-import com.aicode.feature.agent.domain.container.LinuxContainerEngine
-import com.aicode.feature.agent.domain.container.ProjectConfigLocation
-import com.aicode.feature.agent.domain.container.RemoteSshConnection
-import com.aicode.feature.agent.domain.container.RemoteSshEngine
-import com.aicode.feature.agent.domain.container.WorkspaceDiscoveryMode
+import com.aicode.feature.execution.domain.BuiltinLocalProotBackend
+import com.aicode.feature.execution.domain.BuiltinRemoteSshBackend
+import com.aicode.feature.execution.domain.CommandEvent
+import com.aicode.feature.execution.domain.ContainerInitState
+import com.aicode.feature.execution.domain.ExecutionBackendRegistry
+import com.aicode.feature.execution.domain.LinuxContainerEngine
+import com.aicode.feature.execution.domain.ProjectConfigLocation
+import com.aicode.feature.execution.domain.RemoteSshConnection
+import com.aicode.feature.execution.domain.RemoteSshEngine
+import com.aicode.feature.execution.domain.WorkspaceDiscoveryMode
 import com.aicode.feature.terminal.domain.RemoteTerminalSessionManager
 import com.aicode.feature.terminal.domain.TerminalSessionManager
 import com.aicode.feature.workspace.domain.LocalFileAccess
 import com.aicode.feature.workspace.domain.RemoteSftpFileAccess
 import com.aicode.feature.plugin.domain.InstalledPlugin
-import com.aicode.feature.plugin.domain.LocalizedText
+import com.aicode.core.plugin.LocalizedText
 import com.aicode.feature.plugin.domain.PluginContent
 import com.aicode.feature.plugin.domain.PluginExecutionBackendCapabilitiesRef
 import com.aicode.feature.plugin.domain.PluginExecutionBackendDefinition
 import com.aicode.feature.plugin.domain.PluginExecutionBackendHandlersRef
 import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.plugin.domain.PluginRuntime
-import com.aicode.feature.workspace.domain.FileReadTooLargeException
-import com.aicode.feature.workspace.domain.model.WorkspaceType
+import com.aicode.core.workspace.FileReadTooLargeException
+import com.aicode.core.workspace.model.WorkspaceType
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -399,7 +399,7 @@ class PluginExecutionBackendAdapterTest {
 
         workspaceRegistry.set("demo.cloud:sandbox", listed)
         active = false
-        var cleanedBackend: com.aicode.feature.agent.domain.container.ExecutionBackend? = null
+        var cleanedBackend: com.aicode.feature.execution.domain.ExecutionBackend? = null
         registrar.sync("demo.cloud") { backend ->
             cleanedBackend = backend
             assertSame(backend, backendRegistry.currentBackend())

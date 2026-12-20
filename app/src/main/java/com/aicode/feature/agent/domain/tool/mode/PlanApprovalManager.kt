@@ -1,9 +1,10 @@
 package com.aicode.feature.agent.domain.tool.mode
 
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.agent.data.local.dao.ChatSessionDao
-import com.aicode.feature.plugin.runtime.PluginObservationEvents
-import com.aicode.feature.workspace.domain.model.WorkspaceRef
+import com.aicode.feature.agent.domain.model.AgentMode
+import com.aicode.feature.agent.domain.repository.ChatSessionRepository
+import com.aicode.feature.agent.domain.session.ChatObservationEvents
+import com.aicode.core.workspace.model.WorkspaceRef
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,8 +29,8 @@ import kotlinx.coroutines.launch
  */
 @Singleton
 class PlanApprovalManager @Inject constructor(
-    private val chatSessionDao: ChatSessionDao,
-    private val pluginObservations: PluginObservationEvents
+    private val chatSessionRepository: ChatSessionRepository,
+    private val observationEvents: ChatObservationEvents
 ) {
     private val pending = LinkedHashMap<String, Entry>()
     private val lock = Any()
@@ -45,11 +46,11 @@ class PlanApprovalManager @Inject constructor(
     suspend fun awaitApproval(reason: String, sessionId: String? = null): PlanApprovalChoice {
         val decision = CompletableDeferred<PlanApprovalChoice>()
         val key = UUID.randomUUID().toString()
-        val workspaceRef = pluginObservations.captureWorkspaceRef()
+        val workspaceRef = observationEvents.captureWorkspaceRef()
         synchronized(lock) {
             pending[key] = Entry(reason, sessionId, decision, workspaceRef)
             publish()
-            pluginObservations.approvalChanged(sessionId, key, "plan", "pending", workspaceRef)
+            observationEvents.approvalChanged(sessionId, key, "plan", "pending", workspaceRef)
         }
 
         try {
@@ -63,7 +64,7 @@ class PlanApprovalManager @Inject constructor(
             synchronized(lock) {
                 if (pending.remove(key) != null) {
                     publish()
-                    pluginObservations.approvalChanged(sessionId, key, "plan", "cancelled", workspaceRef)
+                    observationEvents.approvalChanged(sessionId, key, "plan", "cancelled", workspaceRef)
                 }
             }
         }
@@ -79,7 +80,7 @@ class PlanApprovalManager @Inject constructor(
         val entry = synchronized(lock) {
             val target = pending.remove(id) ?: return
             publish()
-            pluginObservations.approvalChanged(target.sessionId, id, "plan", "resolved", target.workspaceRef)
+            observationEvents.approvalChanged(target.sessionId, id, "plan", "resolved", target.workspaceRef)
             target
         }
 
@@ -110,9 +111,9 @@ class PlanApprovalManager @Inject constructor(
         val sid = sessionId ?: return
         scope.launch {
             runCatching {
-                val entity = chatSessionDao.getById(sid)
-                if (entity != null && entity.mode != "PLAN") {
-                    chatSessionDao.upsert(entity.copy(mode = "PLAN"))
+                val session = chatSessionRepository.getById(sid)
+                if (session != null && session.mode != AgentMode.PLAN) {
+                    chatSessionRepository.upsert(session.copy(mode = AgentMode.PLAN))
                 }
             }.onFailure { FileLogger.w(TAG, "计划审批回滚到 PLAN 失败: $sid", it) }
         }

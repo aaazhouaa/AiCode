@@ -8,11 +8,11 @@ import androidx.lifecycle.viewModelScope
 import com.aicode.feature.workspace.domain.model.RemoteConnection
 import com.aicode.feature.workspace.domain.model.RemoteMount
 import com.aicode.feature.workspace.domain.model.RemoteProtocol
-import com.aicode.feature.workspace.domain.remote.RemoteAuth
-import com.aicode.feature.agent.domain.container.RemoteSshConnection
-import com.aicode.feature.agent.domain.container.SshLoginKey
-import com.aicode.feature.agent.domain.container.SshLoginKeyStore
-import com.aicode.feature.agent.domain.container.SshPrivateKeyStore
+import com.aicode.feature.execution.domain.RemoteAuth
+import com.aicode.feature.execution.domain.RemoteSshConnection
+import com.aicode.feature.execution.domain.SshLoginKey
+import com.aicode.feature.execution.domain.SshLoginKeyStore
+import com.aicode.feature.execution.domain.SshPrivateKeyStore
 import com.aicode.feature.workspace.domain.repository.RemoteRepository
 import com.aicode.feature.workspace.domain.repository.HostKeyConfirmationRequiredException
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,8 +31,8 @@ import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
-import com.aicode.feature.workspace.domain.model.Workspace
-import com.aicode.feature.workspace.data.repository.WorkspaceRepository
+import com.aicode.core.workspace.model.Workspace
+import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
 import com.aicode.feature.settings.data.repository.SyncSettingsRepository
 import com.aicode.feature.workspace.domain.remote.ftp.FtpServerManager
 

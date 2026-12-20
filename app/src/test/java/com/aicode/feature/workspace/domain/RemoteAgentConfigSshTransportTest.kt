@@ -1,9 +1,9 @@
 package com.aicode.feature.workspace.domain
 
 import android.content.Context
-import com.aicode.feature.agent.domain.container.RemoteConnectionConfig
-import com.aicode.feature.agent.domain.container.RemoteSshConnection
-import com.aicode.feature.workspace.data.repository.WorkspaceRepository
+import com.aicode.feature.execution.domain.RemoteConnectionConfig
+import com.aicode.feature.execution.domain.RemoteSshConnection
+import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -22,6 +22,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.aicode.core.workspace.AgentConfigKind
 
 class RemoteAgentConfigSshTransportTest {
     @get:Rule val temporary = TemporaryFolder()

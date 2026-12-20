@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,19 +30,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.AppSwitch
 import com.aicode.core.ui.AppTextField
+import com.aicode.feature.settings.data.repository.MAX_RETRY_DELAY_SEC
 import com.aicode.feature.settings.data.repository.MAX_SFTP_CHANNEL_LIMIT
 import com.aicode.feature.settings.data.repository.MAX_SUBAGENT_MAX_RUNNING
 import com.aicode.feature.settings.data.repository.MIN_SFTP_CHANNEL_LIMIT
 import com.aicode.feature.settings.data.repository.MIN_SUBAGENT_MAX_RUNNING
-import com.aicode.feature.settings.data.repository.StartupSessionMode
+import com.aicode.feature.settings.domain.model.DefaultSessionMode
+import com.aicode.feature.settings.domain.model.StartupSessionMode
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
+import com.aicode.core.ui.SettingsDivider
+import com.aicode.core.ui.SettingsGroup
+import com.aicode.core.ui.SettingsGroupHeader
+import com.aicode.core.ui.SettingsRow
 
 /**
  * 偏好设置：集中放置不属于单个提供商配置、也不针对某个专用模型的全局偏好。
@@ -52,12 +60,18 @@ internal fun GeneralSettingsSection(
     onToggleAutoRemoveStaleModels: (Boolean) -> Unit,
     startupSessionMode: StartupSessionMode,
     onSelectStartupSessionMode: (StartupSessionMode) -> Unit,
+    defaultSessionMode: DefaultSessionMode,
+    onSelectDefaultSessionMode: (DefaultSessionMode) -> Unit,
     firstByteTimeoutSec: Int,
     onSetFirstByteTimeoutSec: (Int) -> Unit,
     streamIdleTimeoutSec: Int,
     onSetStreamIdleTimeoutSec: (Int) -> Unit,
     maxNetworkRetries: Int,
     onSetMaxNetworkRetries: (Int) -> Unit,
+    retryBaseDelaySec: Int,
+    onSetRetryBaseDelaySec: (Int) -> Unit,
+    retryMaxDelaySec: Int,
+    onSetRetryMaxDelaySec: (Int) -> Unit,
     sftpChannelLimit: Int,
     onSetSftpChannelLimit: (Int) -> Unit,
     subagentMaxRunning: Int,
@@ -75,12 +89,18 @@ internal fun GeneralSettingsSection(
     goalMaxTokens: Int,
     onSetGoalMaxTokens: (Int) -> Unit,
     deleteExternalWorkspaceSessions: Boolean,
-    onToggleDeleteExternalWorkspaceSessions: (Boolean) -> Unit
+    onToggleDeleteExternalWorkspaceSessions: (Boolean) -> Unit,
+    githubMirror: String,
+    onSetGitHubMirror: (String) -> Unit
 ) {
     var showStartupSessionSheet by remember { mutableStateOf(false) }
+    var showDefaultSessionSheet by remember { mutableStateOf(false) }
     var editingFirstByteTimeout by remember { mutableStateOf(false) }
     var editingStreamIdleTimeout by remember { mutableStateOf(false) }
     var editingMaxNetworkRetries by remember { mutableStateOf(false) }
+    var editingRetryBaseDelay by remember { mutableStateOf(false) }
+    var editingRetryMaxDelay by remember { mutableStateOf(false) }
+    var editingGitHubMirror by remember { mutableStateOf(false) }
     var editingSftpChannelLimit by remember { mutableStateOf(false) }
     var editingSubagentMaxRunning by remember { mutableStateOf(false) }
     var editingCompactionThreshold by remember { mutableStateOf(false) }
@@ -134,6 +154,19 @@ internal fun GeneralSettingsSection(
                 trailing = {
                     Text(
                         text = stringResource(startupSessionMode.labelRes()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.semanticColors.subtleText
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = null,
+                title = stringResource(R.string.settings_default_session_mode),
+                onClick = { showDefaultSessionSheet = true },
+                trailing = {
+                    Text(
+                        text = stringResource(defaultSessionMode.labelRes()),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.semanticColors.subtleText
                     )
@@ -226,6 +259,55 @@ internal fun GeneralSettingsSection(
                     )
                 }
             )
+            SettingsDivider()
+            SettingsRow(
+                icon = null,
+                title = stringResource(R.string.settings_retry_base_delay),
+                subtitle = stringResource(R.string.settings_retry_base_delay_desc),
+                onClick = { editingRetryBaseDelay = true },
+                trailing = {
+                    Text(
+                        text = delayLabel(retryBaseDelaySec),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.semanticColors.subtleText
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = null,
+                title = stringResource(R.string.settings_retry_max_delay),
+                subtitle = stringResource(R.string.settings_retry_max_delay_desc),
+                onClick = { editingRetryMaxDelay = true },
+                trailing = {
+                    Text(
+                        text = delayLabel(retryMaxDelaySec),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.semanticColors.subtleText
+                    )
+                }
+            )
+            SettingsDivider()
+            // GitHub 加速镜像：更新包、插件与仓库数据共用；留空表示直连
+            SettingsRow(
+                icon = null,
+                title = stringResource(R.string.settings_github_mirror),
+                subtitle = stringResource(R.string.settings_github_mirror_desc),
+                onClick = { editingGitHubMirror = true },
+                trailing = {
+                    Text(
+                        text = stringResource(
+                            if (githubMirror.isEmpty()) R.string.github_mirror_state_direct
+                            else R.string.github_mirror_state_proxy
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.semanticColors.subtleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 170.dp)
+                    )
+                }
+            )
         }
 
         SettingsGroupHeader(text = stringResource(R.string.settings_general_remote))
@@ -309,13 +391,32 @@ internal fun GeneralSettingsSection(
     }
 
     if (showStartupSessionSheet) {
-        StartupSessionSheet(
+        ChoiceSheet(
+            title = stringResource(R.string.settings_startup_session),
+            options = StartupSessionMode.entries,
             selected = startupSessionMode,
             onSelect = {
                 onSelectStartupSessionMode(it)
                 showStartupSessionSheet = false
             },
-            onDismiss = { showStartupSessionSheet = false }
+            onDismiss = { showStartupSessionSheet = false },
+            labelRes = StartupSessionMode::labelRes,
+            descRes = StartupSessionMode::descRes
+        )
+    }
+
+    if (showDefaultSessionSheet) {
+        ChoiceSheet(
+            title = stringResource(R.string.settings_default_session_mode),
+            options = DefaultSessionMode.entries,
+            selected = defaultSessionMode,
+            onSelect = {
+                onSelectDefaultSessionMode(it)
+                showDefaultSessionSheet = false
+            },
+            onDismiss = { showDefaultSessionSheet = false },
+            labelRes = DefaultSessionMode::labelRes,
+            descRes = DefaultSessionMode::descRes
         )
     }
 
@@ -355,6 +456,45 @@ internal fun GeneralSettingsSection(
                 editingMaxNetworkRetries = false
             },
             onDismiss = { editingMaxNetworkRetries = false }
+        )
+    }
+
+    if (editingRetryBaseDelay) {
+        NumberInputDialog(
+            title = stringResource(R.string.settings_retry_base_delay),
+            initialValue = retryBaseDelaySec,
+            hint = stringResource(R.string.settings_retry_delay_input_hint),
+            maxValue = MAX_RETRY_DELAY_SEC,
+            onConfirm = {
+                onSetRetryBaseDelaySec(it)
+                editingRetryBaseDelay = false
+            },
+            onDismiss = { editingRetryBaseDelay = false }
+        )
+    }
+
+    if (editingRetryMaxDelay) {
+        NumberInputDialog(
+            title = stringResource(R.string.settings_retry_max_delay),
+            initialValue = retryMaxDelaySec,
+            hint = stringResource(R.string.settings_retry_delay_input_hint),
+            maxValue = MAX_RETRY_DELAY_SEC,
+            onConfirm = {
+                onSetRetryMaxDelaySec(it)
+                editingRetryMaxDelay = false
+            },
+            onDismiss = { editingRetryMaxDelay = false }
+        )
+    }
+
+    if (editingGitHubMirror) {
+        GitHubMirrorSheet(
+            current = githubMirror,
+            onConfirm = {
+                onSetGitHubMirror(it)
+                editingGitHubMirror = false
+            },
+            onDismiss = { editingGitHubMirror = false }
         )
     }
 
@@ -452,6 +592,12 @@ private fun timeoutLabel(sec: Int): String =
     if (sec <= 0) stringResource(R.string.settings_timeout_unlimited)
     else stringResource(R.string.settings_timeout_seconds, sec)
 
+/** 重试延迟的行尾展示：0（或负数）视为不等待。 */
+@Composable
+private fun delayLabel(sec: Int): String =
+    if (sec <= 0) stringResource(R.string.settings_retry_delay_none)
+    else stringResource(R.string.settings_timeout_seconds, sec)
+
 /**
  * 数值输入弹窗：只接受非负整数，留空或填 0 按 0 处理（由调用方决定 0 的语义）。
  */
@@ -501,10 +647,14 @@ private fun NumberInputDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StartupSessionSheet(
-    selected: StartupSessionMode,
-    onSelect: (StartupSessionMode) -> Unit,
-    onDismiss: () -> Unit
+private fun <T> ChoiceSheet(
+    title: String,
+    options: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+    labelRes: (T) -> Int,
+    descRes: (T) -> Int
 ) {
     AdaptiveModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -517,7 +667,7 @@ private fun StartupSessionSheet(
                 .padding(bottom = Spacing.xl)
         ) {
             Text(
-                text = stringResource(R.string.settings_startup_session),
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -526,23 +676,23 @@ private fun StartupSessionSheet(
                     .padding(bottom = Spacing.md)
             )
 
-            StartupSessionMode.entries.forEach { mode ->
-                val isSelected = mode == selected
+            options.forEach { option ->
+                val isSelected = option == selected
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSelect(mode) }
+                        .clickable { onSelect(option) }
                         .padding(horizontal = Spacing.lg, vertical = Spacing.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(mode.labelRes()),
+                            text = stringResource(labelRes(option)),
                             style = MaterialTheme.typography.bodyLarge,
                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = stringResource(mode.descRes()),
+                            text = stringResource(descRes(option)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -569,4 +719,18 @@ private fun StartupSessionMode.labelRes(): Int = when (this) {
 private fun StartupSessionMode.descRes(): Int = when (this) {
     StartupSessionMode.NEW_SESSION -> R.string.settings_startup_session_new_desc
     StartupSessionMode.RECENT_SESSION -> R.string.settings_startup_session_recent_desc
+}
+
+private fun DefaultSessionMode.labelRes(): Int = when (this) {
+    DefaultSessionMode.REMEMBER_LAST -> R.string.settings_default_session_mode_remember
+    DefaultSessionMode.BUILD -> R.string.settings_default_session_mode_build
+    DefaultSessionMode.PLAN -> R.string.settings_default_session_mode_plan
+    DefaultSessionMode.AUTO -> R.string.settings_default_session_mode_auto
+}
+
+private fun DefaultSessionMode.descRes(): Int = when (this) {
+    DefaultSessionMode.REMEMBER_LAST -> R.string.settings_default_session_mode_remember_desc
+    DefaultSessionMode.BUILD -> R.string.settings_default_session_mode_build_desc
+    DefaultSessionMode.PLAN -> R.string.settings_default_session_mode_plan_desc
+    DefaultSessionMode.AUTO -> R.string.settings_default_session_mode_auto_desc
 }

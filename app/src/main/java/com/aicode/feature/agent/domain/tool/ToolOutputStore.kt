@@ -4,9 +4,9 @@ import android.content.Context
 import com.aicode.R
 import com.aicode.core.util.FileLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
-import com.aicode.feature.agent.domain.container.ContainerInstaller
-import com.aicode.feature.workspace.domain.FileAccessProvider
-import com.aicode.feature.workspace.domain.PathHomeResolver
+import com.aicode.feature.execution.domain.ContainerInstaller
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.feature.execution.domain.PathHomeResolver
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement

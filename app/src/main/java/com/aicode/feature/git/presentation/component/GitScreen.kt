@@ -76,11 +76,11 @@ import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.dialogTextFieldColors
 import com.aicode.core.ui.FloatingTabBar
 import com.aicode.core.ui.FloatingTabItem
+import com.aicode.core.ui.settingsPageBackground
 import com.aicode.feature.git.data.repository.GitGraphDisplayMode
 import com.aicode.feature.git.domain.model.GitStatus
 import com.aicode.feature.git.domain.model.GitTab
 import com.aicode.feature.git.presentation.GitViewModel
-import com.aicode.feature.settings.presentation.component.settingsPageBackground
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
 import compose.icons.feathericons.ArrowLeft
@@ -434,22 +434,6 @@ internal fun StatusMetric(label: String, count: Int, color: Color, modifier: Mod
                 maxLines = 1
             )
         }
-    }
-}
-
-@Composable
-internal fun SectionHeader(text: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = Spacing.lg, top = Spacing.lg, end = Spacing.lg, bottom = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-            fontWeight = FontWeight.Normal,
-            color = MaterialTheme.semanticColors.subtleText,
-            modifier = Modifier.weight(1f)
-        )
     }
 }
 

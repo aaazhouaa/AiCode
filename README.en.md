@@ -15,6 +15,8 @@
   <a href="https://ifdian.net/a/jieapi"><img src="https://img.shields.io/badge/Sponsor-Afdian-946ce6.svg" alt="Sponsor on Afdian" /></a>
 </p>
 
+> I've been a bit busy lately, so replies may be slow. If you run into any problems, please open an [Issue](https://github.com/jieapi/aicode/issues) — I'll handle them all together once things settle down. Thanks for your patience and support.
+
 <p align="center">
   <a href="https://trendshift.io/repositories/193355?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-193355" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/193355" alt="jieapi%2FAiCode | Trendshift" width="250" height="55"/></a>
 </p>
@@ -53,6 +55,7 @@ There is nothing to set up beforehand: install the app, configure a model under 
 | Icon | Description |
 |------|-------------|
 | <img src="https://www.rainyun.com/favicon.ico" width="24" alt="RainYun" /> | **[RainYun](https://www.rainyun.com/logins_)** — Sponsor of this project's server; a Chinese cloud provider specializing in VPS and game hosting (one-click Minecraft and other game servers), plus bare-metal machines and object storage; discounts for new users |
+| <img src="https://net.arsn.cn/favicon.png" width="24" alt="FlowLoss" /> | **[FlowLoss](https://net.arsn.cn/)** — Network dashboard with traffic usage, speed tests, multi-region IP lookup and real-time latency checks |
 
 ## Advertisement
 

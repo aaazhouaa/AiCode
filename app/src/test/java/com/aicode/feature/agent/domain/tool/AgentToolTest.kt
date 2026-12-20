@@ -1,6 +1,7 @@
 package com.aicode.feature.agent.domain.tool
 
 import com.aicode.feature.agent.domain.subagent.SubagentModelTier
+import com.aicode.feature.agent.domain.subagent.SubagentTierFallbackNotice
 import com.aicode.feature.agent.domain.tool.subagent.TaskTool
 import io.mockk.mockk
 import kotlinx.serialization.json.JsonElement
@@ -75,13 +76,14 @@ class AgentToolTest {
     fun taskTool_tasksParameter_hasCorrectItemsSchema() {
         val taskTool = TaskTool(
             sessionUseCase = mockk(relaxed = true),
-            chatSessionDao = mockk(relaxed = true),
-            agentMessageDao = mockk(relaxed = true),
+            chatSessionRepository = mockk(relaxed = true),
+            messageRepository = mockk(relaxed = true),
             eventBus = mockk(relaxed = true),
             agentDefinitionRepository = mockk(relaxed = true),
             aiProviderRepository = mockk(relaxed = true),
             subagentTierSettings = mockk(relaxed = true),
             generalSettingsRepository = mockk(relaxed = true),
+            tierFallbackNotice = SubagentTierFallbackNotice(),
             appContext = mockk(relaxed = true)
         )
 

@@ -39,6 +39,7 @@ import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.BatchDeleteConfirmDialog
 import com.aicode.core.ui.FloatingSelectionBar
 import com.aicode.core.ui.ListSelectionState
+import com.aicode.core.ui.McpPill
 import com.aicode.core.ui.SelectionActionButton
 import com.aicode.core.ui.SelectionActionIconButton
 import com.aicode.core.ui.SwipeToDeleteRow
@@ -48,6 +49,9 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.Book
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Trash2
+import com.aicode.core.ui.CollapsibleGroupHeader
+import com.aicode.core.ui.LazyGroupItem
+import com.aicode.core.ui.SettingsGroup
 
 /**
  * 技能二级页：与「工具授权」一致的折叠分组列表——「当前项目 / 全局」两组各自可折叠，
@@ -182,8 +186,8 @@ internal fun SkillsSection(
                         items = projectSkills,
                         key = { _, entry -> "project:${entry.name}" },
                         contentType = { _, _ -> "skill-row" }
-                    ) { index, entry ->
-                        LazyGroupItem(index = index, lastIndex = projectSkills.lastIndex) {
+                    ) { _, entry ->
+                        LazyGroupItem {
                             SkillRow(
                                 entry = entry,
                                 onDelete = { onDelete(entry) },
@@ -214,8 +218,8 @@ internal fun SkillsSection(
                         items = globalSkills,
                         key = { _, entry -> "global:${entry.name}" },
                         contentType = { _, _ -> "skill-row" }
-                    ) { index, entry ->
-                        LazyGroupItem(index = index, lastIndex = globalSkills.lastIndex) {
+                    ) { _, entry ->
+                        LazyGroupItem {
                             SkillRow(
                                 entry = entry,
                                 onDelete = { onDelete(entry) },
@@ -242,8 +246,8 @@ internal fun SkillsSection(
                         items = pluginSkills,
                         key = { _, entry -> "plugin:${entry.name}" },
                         contentType = { _, _ -> "skill-row" }
-                    ) { index, entry ->
-                        LazyGroupItem(index = index, lastIndex = pluginSkills.lastIndex) {
+                    ) { _, entry ->
+                        LazyGroupItem {
                             SkillRow(
                                 entry = entry,
                                 onDelete = {},

@@ -1,11 +1,15 @@
 package com.aicode.feature.agent.presentation
 
 import androidx.compose.runtime.Immutable
+import com.aicode.feature.agent.domain.model.AgentAttachment
 import com.aicode.feature.agent.domain.model.AgentImage
+import com.aicode.feature.agent.domain.model.AgentUIMessage
+import com.aicode.feature.agent.domain.model.ChatSession
 import com.aicode.feature.agent.domain.model.GoalStatus
 import com.aicode.feature.agent.domain.provider.RetryErrorInfo
-import com.aicode.feature.workspace.domain.FileEntry
-import kotlinx.serialization.Serializable
+import com.aicode.core.workspace.FileEntry
+import com.aicode.core.workspace.model.WorkspaceRef
+import com.aicode.core.workspace.model.WorkspaceType
 
 /**
  * 侧边栏文件树的根节点：工作区根与当前容器根各一个。
@@ -71,7 +75,10 @@ data class BrowseClipboard(
     /** 源条目显示名（UI 提示用）。 */
     val sourceName: String,
     /** 是否剪切（粘贴成功后删除源）。 */
-    val isCut: Boolean
+    val isCut: Boolean,
+    /** 复制/剪切发生时的工作区 ref；切区后旧剪贴板作废。 */
+    val workspaceRef: WorkspaceRef? = null,
+    val workspacePath: String = ""
 )
 
 /** 单轮工作流的最终结果状态（供 [AgentUIState.Result] 使用）。 */
@@ -94,6 +101,17 @@ sealed interface FileBrowseState {
     data class Error(val detail: String?) : FileBrowseState
 }
 
+/** 侧边栏按执行后端的可见工作区分组；[sessions] 为该工作区的根会话。 */
+@Immutable
+data class WorkspaceSessionGroup(
+    val ref: WorkspaceRef,
+    val name: String,
+    val path: String,
+    val type: WorkspaceType = WorkspaceType.INTERNAL,
+    val available: Boolean = true,
+    val sessions: List<ChatSession> = emptyList()
+)
+
 /** 一条聊天记录搜索命中：会话标题 + 消息片段，供侧边栏结果行展示。 */
 @Immutable
 data class ChatSearchHit(
@@ -102,7 +120,10 @@ data class ChatSearchHit(
     val messageId: String,
     /** 命中词为中心的正文片段（已折叠换行空白，两端按需加省略号）。 */
     val snippet: String,
-    val timestamp: Long
+    val timestamp: Long,
+    /** 命中会话所属工作区；legacy 记录无 ref，只能按 [workspacePath] 匹配。 */
+    val workspaceRef: WorkspaceRef? = null,
+    val workspacePath: String = ""
 )
 
 /** 侧边栏聊天记录搜索状态：当前关键词与命中的扁平结果（按时间倒序）。 */
@@ -154,80 +175,6 @@ data class StreamingAssistantMessage(
     val reasoningEndMs: Long? = null,
     val persisted: Boolean = false
 )
-
-@Immutable
-data class AgentUIMessage(
-    val id: String,
-    val role: MessageRole,
-    val content: String,
-    val timestamp: Long = System.currentTimeMillis(),
-    val attachments: List<AgentAttachment> = emptyList(),
-    // 仅 TOOL 消息：渲染用，不参与上下文回放。
-    val toolName: String? = null,
-    // 仅 TOOL 消息：本次调用传入的参数（JSON 文本），渲染「执行的指令」用。
-    val toolArgs: String? = null,
-    val isError: Boolean = false,
-    // 仅 ASSISTANT 消息：本轮模型的思考过程，渲染为可折叠「思考过程」气泡；无则为 null。
-    val reasoning: String? = null,
-    // 上下文压缩内部锚点：不显示用户气泡，渲染为压缩分隔线。
-    val isCompactionMarker: Boolean = false,
-    // 上下文压缩生成的摘要消息：渲染为可展开的压缩摘要卡片，颜色与工具调用区分。
-    val isContextSummary: Boolean = false,
-    // 上下文压缩失败记录（TOOL 消息）：渲染为可展开的失败卡片，展示失败原因。
-    val isCompactionFailure: Boolean = false,
-    // 后台任务完成通知：参与模型上下文但不显示为普通用户气泡，渲染为轻量提示条。
-    val isBackgroundNotification: Boolean = false,
-    val inputTokens: Int = 0,
-    val outputTokens: Int = 0,
-    // 仅 ASSISTANT 消息：本次调用输入中命中服务端缓存的 token 数，气泡下方据此算缓存命中率。
-    val cachedInputTokens: Int = 0,
-    val ttfbMillis: Int? = null,
-    val generationWindowMillis: Int? = null
-)
-
-@Immutable
-@Serializable
-data class AgentAttachment(
-    val fileName: String,
-    val containerPath: String,
-    val localPath: String,
-    val mimeType: String,
-    val sizeBytes: Long,
-    val isImage: Boolean,
-    /** 外部会话历史附件：来源键、会话、消息与附件身份；仅用于按用户点击回读，不含路径。 */
-    val externalSourceKey: String? = null,
-    val externalPluginId: String? = null,
-    val externalSessionId: String? = null,
-    val externalMessageId: String? = null,
-    val externalAttachmentId: String? = null,
-    /** 加载该历史卡片时的外部会话选择令牌；会话切换/来源更新后旧卡片失效。 */
-    val externalSelectionToken: String? = null
-) {
-    val hasExternalSource: Boolean
-        get() = !externalSourceKey.isNullOrBlank() &&
-            !externalPluginId.isNullOrBlank() &&
-            !externalSessionId.isNullOrBlank() &&
-            !externalMessageId.isNullOrBlank() &&
-            !externalAttachmentId.isNullOrBlank() &&
-            !externalSelectionToken.isNullOrBlank()
-}
-
-enum class MessageRole {
-    USER, ASSISTANT, TOOL
-}
-
-/**
- * 后台任务完成通知的固定前缀。既是
- * [com.aicode.feature.agent.domain.notification.AgentNotificationFormatter] 生成通知消息时的起首文本，
- * 也是 UI 层识别此类消息（不渲染为普通用户气泡）的依据。改这里需同步两边。
- */
-const val BACKGROUND_NOTIFICATION_PREFIX = "[系统通知 - 非用户输入]"
-
-/**
- * 上下文压缩失败记录的 TOOL 消息 toolName。既是落库时的标记，也是 UI 识别失败卡片的依据；
- * 该消息无配对 toolCallId，[MessagePersistenceUseCase.buildHistory] 回放时会自动丢弃，不进入模型上下文。
- */
-const val COMPACTION_FAILURE_TOOL_NAME = "上下文压缩"
 
 /**
  * 一次会话消息查询的结果快照。

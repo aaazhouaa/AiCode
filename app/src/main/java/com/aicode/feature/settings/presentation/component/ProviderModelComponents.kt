@@ -53,8 +53,8 @@ import com.aicode.core.theme.Radius
 import com.aicode.core.ui.SwipeToDeleteRow
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
-import com.aicode.feature.settings.data.remote.ModelTestResult
-import com.aicode.feature.settings.domain.model.ModelMetadata
+import com.aicode.feature.agent.domain.provider.model.ModelMetadata
+import com.aicode.feature.agent.domain.provider.model.ModelTestResult
 import compose.icons.FeatherIcons
 import android.widget.Toast
 import androidx.compose.foundation.rememberScrollState
@@ -68,6 +68,7 @@ import compose.icons.feathericons.Check
 import compose.icons.feathericons.Copy
 import compose.icons.feathericons.Plus
 import kotlinx.coroutines.launch
+import com.aicode.core.ui.SettingsDivider
 
 private val ModelLogoSize = 40.dp
 private val ModelTestButtonWidth = 56.dp

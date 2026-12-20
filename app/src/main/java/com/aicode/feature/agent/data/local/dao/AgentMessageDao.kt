@@ -6,6 +6,12 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.aicode.feature.agent.data.local.entity.AgentMessageEntity
+import com.aicode.feature.agent.domain.model.AgentMessageUiRow
+import com.aicode.feature.agent.domain.model.ChatSearchMatch
+import com.aicode.feature.agent.domain.model.ScopedChatSearchMatch
+import com.aicode.feature.agent.domain.model.SessionMessageCount
+import com.aicode.feature.agent.domain.model.SessionStorageUsage
+import com.aicode.feature.agent.domain.model.UserMessageAnchor
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -20,15 +26,24 @@ interface AgentMessageDao {
     fun getMessagesBySession(sessionId: String): Flow<List<AgentMessageEntity>>
 
     /**
-     * 分页读取当前会话消息。
+     * 分页读取当前会话消息（仅 UI 渲染所需列，见 [AgentMessageUiRow]）。
      *
      * 走只读事务执行：一页可能横跨多个 CursorWindow，框架游标在翻页时会重跑语句，
      * 若此时同会话的消息被并发删除，窗口里的行数与首次计数的行数不再一致，
      * getString 会抛 "Couldn't read row N, col 0 from CursorWindow"。
      */
     @Transaction
-    @Query("SELECT * FROM (SELECT * FROM agent_messages WHERE sessionId = :sessionId ORDER BY timestamp DESC LIMIT :limit) ORDER BY timestamp ASC")
-    fun getMessagesBySessionPaged(sessionId: String, limit: Int): Flow<List<AgentMessageEntity>>
+    @Query(
+        """
+        SELECT id, role, content, timestamp, toolName, toolArgs, isError, reasoning, attachmentsJson,
+               isCompactionMarker, isContextSummary, inputTokens, outputTokens, cachedInputTokens,
+               ttfbMillis, generationWindowMillis
+        FROM (
+            SELECT * FROM agent_messages WHERE sessionId = :sessionId ORDER BY timestamp DESC LIMIT :limit
+        ) ORDER BY timestamp ASC
+        """
+    )
+    fun getMessagesBySessionPaged(sessionId: String, limit: Int): Flow<List<AgentMessageUiRow>>
 
     /** 一次性读取（非 Flow），用于跨请求重建上下文历史。 */
     @Query("SELECT * FROM agent_messages WHERE sessionId = :sessionId ORDER BY timestamp ASC")
@@ -238,9 +253,7 @@ interface AgentMessageDao {
                m.timestamp AS timestamp
         FROM agent_messages m
         JOIN chat_sessions s ON s.id = m.sessionId
-        WHERE s.backendInstanceId IS NULL
-          AND s.workspaceId IS NULL
-          AND m.isCompacted = 0
+        WHERE m.isCompacted = 0
           AND m.isContextSummary = 0
           AND m.isCompactionMarker = 0
           AND m.role IN ('USER', 'ASSISTANT')
@@ -250,6 +263,48 @@ interface AgentMessageDao {
         """
     )
     suspend fun searchAllWorkspaces(escapedQuery: String, limit: Int): List<ChatSearchMatch>
+
+    /**
+     * 当前后端可见工作区范围搜索：ref 精确匹配 + 同路径无歧义 legacy。
+     * 结果带 ref 身份，供侧边栏命中后精准切区。
+     */
+    @Query(
+        """
+        SELECT m.id AS messageId,
+               m.sessionId AS sessionId,
+               s.title AS sessionTitle,
+               s.workspacePath AS workspacePath,
+               s.backendInstanceId AS backendInstanceId,
+               s.workspaceId AS workspaceId,
+               m.role AS role,
+               m.content AS content,
+               m.timestamp AS timestamp
+        FROM agent_messages m
+        JOIN chat_sessions s ON s.id = m.sessionId
+        WHERE ((s.backendInstanceId = :backendInstanceId AND s.workspaceId IN (:workspaceIds))
+            OR (s.backendInstanceId IS NULL AND s.workspaceId IS NULL AND s.workspacePath IN (:legacyPaths)
+                AND NOT EXISTS (
+                    SELECT 1 FROM chat_sessions bound
+                    WHERE bound.workspacePath = s.workspacePath
+                      AND (bound.backendInstanceId IS NOT NULL OR bound.workspaceId IS NOT NULL)
+                      AND NOT (bound.backendInstanceId = :backendInstanceId AND bound.workspaceId IN (:workspaceIds))
+                )))
+          AND m.isCompacted = 0
+          AND m.isContextSummary = 0
+          AND m.isCompactionMarker = 0
+          AND m.role IN ('USER', 'ASSISTANT')
+          AND m.content LIKE '%' || :escapedQuery || '%' ESCAPE '!'
+        ORDER BY m.timestamp DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchInBackendWorkspaces(
+        backendInstanceId: String,
+        workspaceIds: List<String>,
+        legacyPaths: List<String>,
+        escapedQuery: String,
+        limit: Int
+    ): List<ScopedChatSearchMatch>
 
     /** 实时统计各会话的可见消息条数，供设置页「会话管理」列表展示。 */
     @Query(
@@ -272,12 +327,12 @@ interface AgentMessageDao {
      * 会话内全部用户消息的定位信息（按时间正序），供聊天区右侧导航条使用。
      *
      * 导航条要能跳到会话任意一轮，而 UI 侧消息是按条数分页加载的，只能用轻量投影
-     * （id + timestamp + content）把全量轮次单独取出来，不把历史正文一并读进内存。
+     * （id + timestamp + 正文开头）把全量轮次单独取出来，不把历史正文一并读进内存。
      * 排除后台通知与压缩锚点：它们同样是 USER 角色，但不是用户发出的内容。
      */
     @Query(
         """
-        SELECT id, timestamp, content FROM agent_messages
+        SELECT id, timestamp, substr(content, 1, 120) AS content FROM agent_messages
         WHERE sessionId = :sessionId
           AND role = 'USER'
           AND isCompacted = 0
@@ -328,34 +383,3 @@ interface AgentMessageDao {
     suspend fun sessionStorageUsage(limit: Int): List<SessionStorageUsage>
 }
 
-/** 跨会话聊天记录搜索的命中投影（[AgentMessageDao.searchInWorkspace] 的投影）。 */
-data class ChatSearchMatch(
-    val messageId: String,
-    val sessionId: String,
-    val sessionTitle: String,
-    val role: String,
-    val content: String,
-    val timestamp: Long,
-    val workspacePath: String = ""
-)
-
-/** 单个会话的消息条数投影（[AgentMessageDao.getSessionMessageCountsFlow] 的投影）。 */
-data class SessionMessageCount(
-    val sessionId: String,
-    val messageCount: Int
-)
-
-/** 导航条用的用户消息定位信息（[AgentMessageDao.getUserMessageAnchors] 的投影）。 */
-data class UserMessageAnchor(
-    val id: String,
-    val timestamp: Long,
-    val content: String
-)
-
-/** 单个会话的消息占用估算（[AgentMessageDao.sessionStorageUsage] 的投影）。 */
-data class SessionStorageUsage(
-    val sessionId: String,
-    val title: String?,
-    val messageCount: Int,
-    val bytes: Long
-)

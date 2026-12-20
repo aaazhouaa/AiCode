@@ -1,68 +1,13 @@
 package com.aicode.feature.plugin.domain
 
+import kotlinx.serialization.json.JsonObject
+import com.aicode.core.plugin.LocalizedText
+import com.aicode.core.plugin.PluginUiSlots
+import com.aicode.core.plugin.PluginUiEntryKind
+import com.aicode.core.plugin.PluginUiEntryWhenRef
+
 /** `contributes` 里指向包内文件的一条贡献。[file] 相对于包根目录。 */
 data class PluginContributionRef(val id: String, val file: String)
-
-/**
- * 插件页可挂载的宿主槽位。插件只能取这里的值，不能自定义插入位置，
- * 避免第三方入口打乱宿主布局；新增槽位属于宿主插件 API 变更。
- */
-object PluginUiSlots {
-    const val SETTINGS_GENERAL = "settings.general"
-    const val SETTINGS_AI = "settings.ai"
-    const val SETTINGS_ENVIRONMENT = "settings.environment"
-    const val SETTINGS_PERMISSIONS = "settings.permissions"
-    const val SETTINGS_DATA = "settings.data"
-    const val SETTINGS_HELP = "settings.help"
-
-    /** 侧栏底部、浏览器与设置之上。 */
-    const val DRAWER_FOOTER = "drawer.footer"
-
-    /** 聊天顶栏「更多」菜单底部。 */
-    const val CHAT_HEADER_MENU = "chat.header.menu"
-
-    /** 聊天空态建议区。 */
-    const val CHAT_WELCOME = "chat.welcome"
-
-    /** 会话长按菜单。 */
-    const val CHAT_SESSION_MENU = "chat.session.menu"
-
-    /** 文件树文件/目录长按菜单。 */
-    const val FILES_TREE_MENU = "files.tree.menu"
-
-    /** 代码编辑器选中文本后的浮动菜单。 */
-    const val EDITOR_SELECTION_MENU = "editor.selection.menu"
-
-    /** 备份页「选择导出数据」组末尾，用于插件提供额外数据选项。 */
-    const val BACKUP_DATA = "backup.data"
-
-    val ALL = setOf(
-        SETTINGS_GENERAL, SETTINGS_AI, SETTINGS_ENVIRONMENT, SETTINGS_PERMISSIONS, SETTINGS_DATA, SETTINGS_HELP,
-        DRAWER_FOOTER, CHAT_HEADER_MENU, CHAT_WELCOME, CHAT_SESSION_MENU, FILES_TREE_MENU, EDITOR_SELECTION_MENU,
-        BACKUP_DATA
-    )
-
-    /** 这些槽位只接受动作入口，不提供页面或提示词。 */
-    val ACTION_ONLY = setOf(FILES_TREE_MENU, EDITOR_SELECTION_MENU)
-
-    /** 这些槽位只接受数据选项：没有页面、没有 handler，由宿主渲染开关。 */
-    val DATA_ONLY = setOf(BACKUP_DATA)
-
-    /** 单插件在每个槽位可声明的入口数；超出在安装时拒绝，避免一个插件挤满列表。 */
-    const val MAX_ENTRIES_PER_PLUGIN = 2
-
-    /** 设置页槽位：只接受页面入口，交互型入口在聊天上下文里使用。 */
-    fun isSettingsSlot(slot: String): Boolean = slot.startsWith("settings.")
-}
-
-/** 槽位入口的三种形态：HTML 页面、调用插件 runtime 的动作，或宿主渲染的数据选项。 */
-enum class PluginUiEntryKind { PAGE, ACTION, DATA }
-
-/** `uiEntries[].when` 的文件过滤条件；目前只用于编辑器选区菜单。 */
-data class PluginUiEntryWhenRef(
-    val extensions: List<String> = emptyList(),
-    val filenames: List<String> = emptyList()
-)
 
 /**
  * `contributes.uiEntries` 声明的一个槽位入口。`page` 与 `handler` 必须且只能出现一个；
@@ -99,6 +44,35 @@ data class PluginLanguageRef(
     val grammar: String,
     val extensions: List<String> = emptyList(),
     val filenames: List<String> = emptyList()
+)
+
+/**
+ * `contributes.completions` 声明的一份补全词表。宿主按扩展名 / 文件名把词表并入
+ * 编辑器补全候选，文件是 UTF-8 JSON（`{"words": [...]}`），不要求插件提供运行时。
+ */
+data class PluginCompletionRef(
+    val id: String,
+    val file: String,
+    val extensions: List<String> = emptyList(),
+    val filenames: List<String> = emptyList()
+)
+
+/**
+ * `contributes.languageServers` 声明一个本地 LSP server。命令必须是容器 PATH 中已存在的
+ * 可执行文件，不接受包内或文件系统路径；声明本身不会安装或启动任何进程。
+ *
+ * [install] 是用户点按安装按钮时才执行的容器内命令；首项限定为包管理器，参数按 argv 逐项引用。
+ */
+data class PluginLanguageServerRef(
+    val id: String,
+    val name: LocalizedText,
+    val languageId: String,
+    val extensions: List<String> = emptyList(),
+    val filenames: List<String> = emptyList(),
+    val command: List<String>,
+    val initializationOptions: JsonObject? = null,
+    val settings: JsonObject = JsonObject(emptyMap()),
+    val install: List<String>? = null
 )
 
 /** `contributes.workspaceTools` 声明的工作区工具项，包含入口元数据与页面定义文件引用。 */
@@ -264,24 +238,14 @@ data class PluginHookRef(
 /** `contributes.mcp` 声明的 MCP 配置文件；文件沿用现有 `{"mcpServers": {...}}` 结构。 */
 data class PluginMcpRef(val id: String, val file: String)
 
-/** 插件提供商当前支持的兼容格式；第一版只开放 OpenAI Chat Completions。 */
+/** 插件运行时注册提供商时可选的上游格式，分别复用宿主现有的 OpenAI / Anthropic / Gemini 适配器。 */
 object PluginProviderFormats {
     const val OPENAI = "openai"
+    const val ANTHROPIC = "anthropic"
+    const val GEMINI = "gemini"
 
-    val ALL = setOf(OPENAI)
+    val ALL = setOf(OPENAI, ANTHROPIC, GEMINI)
 }
-
-/**
- * `contributes.providers` 声明的提供商：[baseUrl] 指向插件自行启动或明确提供的
- * OpenAI 兼容服务，宿主复用现有 OpenAI 适配器请求，不内置新的上游协议。
- */
-data class PluginProviderRef(
-    val id: String,
-    val name: LocalizedText,
-    val description: LocalizedText,
-    val format: String,
-    val baseUrl: String
-)
 
 /**
  * `contributes.shizuku` 声明插件使用 Shizuku。使用者单独授权后，插件可在 Android 系统
@@ -444,13 +408,14 @@ data class PluginManifest(
     val skills: List<PluginContributionRef>,
     val agents: List<PluginContributionRef>,
     val languages: List<PluginLanguageRef> = emptyList(),
+    val completions: List<PluginCompletionRef> = emptyList(),
+    val languageServers: List<PluginLanguageServerRef> = emptyList(),
     val workspaceTools: List<PluginWorkspaceToolRef> = emptyList(),
     val uiEntries: List<PluginUiEntryRef> = emptyList(),
     val runtime: PluginRuntimeRef? = null,
     val tools: List<PluginToolRef> = emptyList(),
     val hooks: List<PluginHookRef> = emptyList(),
     val mcp: List<PluginMcpRef> = emptyList(),
-    val providers: List<PluginProviderRef> = emptyList(),
     val executionBackends: List<PluginExecutionBackendRef> = emptyList(),
     val workflows: List<PluginWorkflowRef> = emptyList(),
     val sessions: List<PluginExternalSessionRef> = emptyList(),
@@ -465,8 +430,8 @@ data class PluginManifest(
 ) {
     /** 清单声明的贡献总数。 */
     val contributionCount: Int
-        get() = skills.size + agents.size + languages.size + workspaceTools.size + uiEntries.size +
-            tools.size + hooks.size + mcp.size + providers.size + executionBackends.size +
+        get() = skills.size + agents.size + languages.size + completions.size + languageServers.size + workspaceTools.size + uiEntries.size +
+            tools.size + hooks.size + mcp.size + executionBackends.size +
             workflows.size + sessions.size + themes.size +
             (if (shizuku != null) 1 else 0) +
             (if (overlay != null) 1 + overlay.surfaces.size else 0) + (if (backup != null) 1 else 0) +

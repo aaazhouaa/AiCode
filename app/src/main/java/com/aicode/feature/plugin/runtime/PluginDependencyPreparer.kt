@@ -1,12 +1,16 @@
 package com.aicode.feature.plugin.runtime
 
+import android.content.Context
+import com.aicode.R
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.agent.domain.container.ContainerInstaller
-import com.aicode.feature.agent.domain.container.LinuxContainerEngine
+import com.aicode.feature.execution.domain.ContainerInstaller
+import com.aicode.feature.execution.domain.ContainerNotInitializedException
+import com.aicode.feature.execution.domain.LinuxContainerEngine
 import com.aicode.feature.plugin.data.PluginPackageReader
 import com.aicode.feature.plugin.domain.PluginRuntime
-import com.aicode.feature.settings.data.repository.ContainerSettingsRepository
-import com.aicode.feature.settings.data.repository.ExecutionModeHolder
+import com.aicode.feature.execution.domain.ContainerSettings
+import com.aicode.feature.execution.domain.ExecutionModeHolder
+import com.aicode.feature.execution.domain.TerminalSessionProvider
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -16,8 +20,10 @@ import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -46,8 +52,10 @@ sealed interface PluginDependencyResult {
 class PluginDependencyPreparer @Inject constructor(
     private val installer: ContainerInstaller,
     private val engine: LinuxContainerEngine,
-    private val containerSettingsRepository: ContainerSettingsRepository,
-    private val executionModeHolder: ExecutionModeHolder
+    private val terminalProvider: TerminalSessionProvider,
+    private val containerSettingsRepository: ContainerSettings,
+    private val executionModeHolder: ExecutionModeHolder,
+    @param:ApplicationContext private val appContext: Context
 ) {
 
     suspend fun prepare(runtime: PluginRuntime): PluginDependencyResult {
@@ -64,40 +72,47 @@ class PluginDependencyPreparer @Inject constructor(
         else checkCommands("python3")
         if (missing.isNotEmpty()) {
             return PluginDependencyResult.MissingRuntime(
-                "容器缺少 ${missing.joinToString("、")}，请到终端执行「环境安装」后重试。"
+                appContext.getString(
+                    R.string.plugin_deps_missing_tools,
+                    missing.joinToString(appContext.getString(R.string.common_list_separator))
+                )
             )
         }
 
         return when (dependency.tool) {
             "npm" -> prepareNpm(runtime)
             "pip" -> preparePip(runtime, dependency.file)
-            else -> PluginDependencyResult.Failed("不支持的依赖工具: ${dependency.tool}")
+            else -> PluginDependencyResult.Failed(appContext.getString(R.string.plugin_deps_unsupported_tool, dependency.tool))
         }
     }
 
     private suspend fun prepareNpm(runtime: PluginRuntime): PluginDependencyResult {
         val dependencyFile = runtime.dependencies?.file
-            ?: return PluginDependencyResult.Failed("缺少 npm 依赖清单")
+            ?: return PluginDependencyResult.Failed(appContext.getString(R.string.plugin_deps_missing_manifest))
         val tempDir = File(runtime.installDir.parentFile, ".deps-${UUID.randomUUID()}")
         return try {
             val packageJson = productionPackageJson(dependencyFile)
-            if (!tempDir.mkdirs()) throw IOException("无法创建 npm 依赖暂存目录")
+            if (!tempDir.mkdirs()) throw IOException(appContext.getString(R.string.plugin_deps_create_dir_failed))
             File(tempDir, "package.json").writeText(packageJson)
             val tempPath = shellQuote(installer.containerPathFor(tempDir))
             val command = "cd $tempPath && npm install --no-save --package-lock=false --no-audit --no-fund"
             FileLogger.i(TAG, "[${runtime.pluginId}] 准备依赖: npm ${dependencyFile.name}")
-            val result = runCommand(command)
+            val result = runCommand(runtime.pluginId, command, appContext.getString(R.string.plugin_deps_tab_title, runtime.pluginId))
             if (result.exitCode != 0) {
                 FileLogger.w(TAG, "[${runtime.pluginId}] 依赖安装失败 exitCode=${result.exitCode}")
                 return PluginDependencyResult.Failed(tail(result.output))
             }
             val installed = File(tempDir, "node_modules")
-            if (!installed.isDirectory) return PluginDependencyResult.Failed("npm 安装完成但未生成 node_modules")
+            if (!installed.isDirectory) return PluginDependencyResult.Failed(appContext.getString(R.string.plugin_deps_npm_no_node_modules))
             replaceNodeModules(runtime.installDir, installed)
             PluginDependencyResult.Ready(sha256(dependencyFile))
         } catch (e: Exception) {
             FileLogger.w(TAG, "[${runtime.pluginId}] 依赖准备失败", e)
-            PluginDependencyResult.Failed("依赖安装失败: ${e.message ?: e.javaClass.simpleName}")
+            PluginDependencyResult.Failed(
+                    appContext.getString(
+                        R.string.plugin_deps_install_failed, e.message ?: e.javaClass.simpleName
+                    )
+                )
         } finally {
             deleteTree(tempDir)
         }
@@ -108,7 +123,7 @@ class PluginDependencyPreparer @Inject constructor(
         val file = shellQuote(installer.containerPathFor(dependencyFile))
         val command = "cd $dir && python3 -m venv .venv && .venv/bin/pip install --disable-pip-version-check -r $file"
         FileLogger.i(TAG, "[${runtime.pluginId}] 准备依赖: pip ${dependencyFile.name}")
-        val result = runCommand(command)
+        val result = runCommand(runtime.pluginId, command, appContext.getString(R.string.plugin_deps_tab_title, runtime.pluginId))
         if (result.exitCode != 0) {
             FileLogger.w(TAG, "[${runtime.pluginId}] 依赖安装失败 exitCode=${result.exitCode}")
             return PluginDependencyResult.Failed(tail(result.output))
@@ -127,16 +142,34 @@ class PluginDependencyPreparer @Inject constructor(
         return Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), production)
     }
 
-    private suspend fun runCommand(command: String): CommandResult {
+    private suspend fun runCommand(pluginId: String, command: String, title: String): CommandResult {
+        val tabId = try {
+            terminalProvider.startPluginCommand(command, title, pluginId)
+        } catch (e: ContainerNotInitializedException) {
+            return CommandResult(1, e.message.orEmpty())
+        } catch (e: Exception) {
+            return CommandResult(1, e.message ?: e.javaClass.simpleName)
+        }
+        var output = ""
+        var status: com.aicode.feature.execution.domain.TerminalTabStatus? = null
         return try {
-            val result = engine.runCommandSyncWithExit(
-                command,
-                projectPath = null,
-                timeoutMs = PREPARE_TIMEOUT_MS
-            )
-            CommandResult(result.exitCode ?: 1, result.output)
-        } catch (error: Exception) {
-            CommandResult(1, error.message ?: error.javaClass.simpleName)
+            val completed = withTimeoutOrNull(PREPARE_TIMEOUT_MS) {
+                while (true) {
+                    terminalProvider.getTabOutput(tabId)?.let { output = it.takeLast(MAX_OUTPUT_CHARS) }
+                    status = terminalProvider.tabStatus(tabId)
+                    val current = status
+                    if (current == null || !current.running) return@withTimeoutOrNull true
+                    kotlinx.coroutines.delay(POLL_INTERVAL_MS)
+                }
+                false
+            } ?: false
+            when {
+                !completed -> CommandResult(1, appContext.getString(R.string.plugin_deps_timeout))
+                status == null -> CommandResult(1, output.ifBlank { appContext.getString(R.string.plugin_deps_terminal_closed) })
+                else -> CommandResult(status?.exitCode ?: 1, output)
+            }
+        } finally {
+            runCatching { terminalProvider.closeTab(tabId) }
         }
     }
 
@@ -183,7 +216,7 @@ class PluginDependencyPreparer @Inject constructor(
 
     private fun tail(output: String): String {
         val lines = output.trim().lines().takeLast(MAX_TAIL_LINES).joinToString("\n")
-        return lines.take(MAX_TAIL_CHARS).ifBlank { "依赖安装失败，未产生输出" }
+        return lines.take(MAX_TAIL_CHARS).ifBlank { appContext.getString(R.string.plugin_deps_no_output) }
     }
 
     private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
@@ -194,5 +227,7 @@ class PluginDependencyPreparer @Inject constructor(
         const val CHECK_TIMEOUT_MS = 30_000L
         const val MAX_TAIL_LINES = 20
         const val MAX_TAIL_CHARS = 2_000
+        const val MAX_OUTPUT_CHARS = 16_000
+        const val POLL_INTERVAL_MS = 300L
     }
 }

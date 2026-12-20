@@ -6,8 +6,8 @@ import com.aicode.core.ui.ImageViewerPage
 import com.aicode.core.ui.ImageViewerRequest
 import com.aicode.core.ui.decodeSampledBitmap
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.agent.presentation.AgentAttachment
-import com.aicode.feature.workspace.domain.FileAccessProvider
+import com.aicode.feature.agent.domain.model.AgentAttachment
+import com.aicode.core.workspace.FileAccessProvider
 import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -77,17 +77,3 @@ internal fun AgentAttachment.toViewerPage(): ImageViewerPage = ImageViewerPage(
     ),
     title = fileName
 )
-
-/**
- * Markdown 内嵌图片的查看请求：link 就是 AI 视角的容器路径。
- *
- * 库把 alt 直接交给 Image 当 contentDescription，不经过 transformer，所以这里拿不到它，
- * 退而取路径末段的文件名当标题。
- */
-internal fun markdownViewerRequest(link: String): ImageViewerRequest =
-    ImageViewerRequest.single(
-        ImageViewerPage(
-            sources = listOf(ImageSource.ContainerPath(link)),
-            title = link.trimEnd('/').substringAfterLast('/')
-        )
-    )

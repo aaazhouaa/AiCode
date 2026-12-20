@@ -43,13 +43,17 @@ import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.AppSwitch
 import com.aicode.core.ui.AppTextField
-import com.aicode.feature.settings.data.repository.ProxyConfig
-import com.aicode.feature.settings.domain.model.ProxyType
+import com.aicode.core.net.ProxyConfig
+import com.aicode.core.net.ProxyType
 import com.aicode.feature.settings.presentation.SettingsViewModel.ProxyTestUiState
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.Eye
 import compose.icons.feathericons.EyeOff
+import com.aicode.core.ui.SettingsDivider
+import com.aicode.core.ui.SettingsGroup
+import com.aicode.core.ui.SettingsGroupHeader
+import com.aicode.core.ui.SettingsRow
 
 /** 默认测试目标：返回 204 的连通性端点，不依赖响应体格式。 */
 private const val DEFAULT_TEST_URL = "https://www.google.com"

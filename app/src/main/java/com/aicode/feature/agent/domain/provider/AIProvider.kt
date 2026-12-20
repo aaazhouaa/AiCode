@@ -5,7 +5,8 @@ import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.model.ReasoningCapability
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ToolCall
-import com.aicode.feature.settings.domain.model.ProviderKey
+import com.aicode.feature.agent.domain.provider.model.ProviderKey
+import com.aicode.feature.agent.domain.provider.model.ProviderType
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -167,6 +168,9 @@ interface AIProvider {
      */
     var providerId: String
 
+    /** 提供商类型；由适配器构造时设置，供只有实例、没有配置的调用方推断类型。 */
+    var providerType: ProviderType
+
     var requestConcurrencyLimiter: ProviderRequestConcurrencyLimiter?
     var maxConcurrentRequests: Int
 
@@ -215,6 +219,12 @@ interface AIProvider {
      */
     var maxOutputTokens: Int?
 
+    /** 部分端点会在生成前校验输入与 max_tokens 之和：按本轮预测输入临时收紧输出上限；默认不处理。 */
+    fun clampOutputTokensForInput(predictedInputTokens: Int, contextTokens: Int, fallbackOutputTokens: Int) = Unit
+
+    /** 恢复 [clampOutputTokensForInput] 之前的输出上限；默认不处理。 */
+    fun restoreOutputTokens() = Unit
+
     /**
      * 当前模型的思考控制能力，调用前由工作流按模型元数据注入（见 [com.aicode.feature.agent.domain.provider.toReasoningCapability]）。
      * 为 null 表示未知，此时 adapter 按协议经 [ReasoningResolver] 保守兜底，不会发可能被 400 的档位。
@@ -245,6 +255,12 @@ interface AIProvider {
      * 默认 6；0 表示失败即抛出、不重试。
      */
     var maxNetworkRetries: Int
+
+    /**
+     * 网络重试的指数退避参数（毫秒）：首次重试的等待与单次等待上限，调用前由工作流按「偏好设置 → 网络」写入。
+     * 默认首次 1 秒、逐次翻倍、单次最长 10 秒。
+     */
+    var retryBackoff: RetryBackoff
 
     /**
      * 单轮补全。[tools] 会以提供商的 function-calling 格式真正发给模型，

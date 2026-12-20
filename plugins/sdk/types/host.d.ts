@@ -472,13 +472,46 @@ export interface ChatDraftAcceptedResult {
 // 模型句柄
 // ---------------------------------------------------------------------------
 
-/** 插件自己声明的提供商当前配置的模型列表。 */
+/** 插件自己注册的提供商当前配置的模型列表。 */
 export interface ProviderModelsResult {
   providerId: string;
   /** 本次操作的模型；仅 addModel / deleteModel 返回。 */
   model?: string;
   models: string[];
   selectedModel: string;
+}
+
+/** `host.providers.register` 的返回。 */
+export interface ProviderRegisterResult {
+  providerId: string;
+  format: 'openai' | 'anthropic' | 'gemini';
+  baseUrl: string;
+  useResponseApi: boolean;
+  useResponseWebSocket: boolean;
+  created: boolean;
+}
+
+/** `host.providers.addModel` 可一并写入的模型元数据。 */
+export interface ProviderModelMetadata {
+  contextTokens?: number;
+  displayName?: string;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  supportsTools?: boolean;
+  supportsVision?: boolean;
+  supportsReasoning?: boolean;
+  supportsCustomTemperature?: boolean;
+  supportsImageOutput?: boolean;
+  modelType?: 'chat' | 'embedding';
+  reasoningLevels?: string[] | null;
+  reasoningCanDisable?: boolean;
+  reasoningBudgetMin?: number | null;
+  reasoningBudgetMax?: number | null;
+  reasoningDefaultLevel?: string | null;
+  inputCostUsdPerM?: number | null;
+  outputCostUsdPerM?: number | null;
+  cacheReadCostUsdPerM?: number | null;
+  cacheWriteCostUsdPerM?: number | null;
 }
 
 export interface ModelProviderInfo {
@@ -1374,13 +1407,31 @@ export interface HostMethodMap {
   'host.model.read': { params: ModelReadOptions; result: ModelReadResult };
   'host.model.cancel': { params: { streamId: string }; result: OkResult };
 
-  // 本插件声明的提供商
+  // 本插件运行时注册的提供商
+  'host.providers.register': {
+    params: {
+      providerId: string;
+      name: string;
+      format: 'openai' | 'anthropic' | 'gemini';
+      baseUrl: string;
+      options?: { useResponseApi?: boolean; useResponseWebSocket?: boolean };
+    };
+    result: ProviderRegisterResult;
+  };
+  'host.providers.unregister': {
+    params: { providerId: string };
+    result: { providerId: string; removed: boolean };
+  };
+  'host.providers.setBaseUrl': {
+    params: { providerId: string; baseUrl: string };
+    result: { providerId: string; baseUrl: string };
+  };
   'host.providers.listModels': {
     params: { providerId: string };
     result: ProviderModelsResult;
   };
   'host.providers.addModel': {
-    params: { providerId: string; model: string; contextTokens?: number };
+    params: { providerId: string; model: string } & ProviderModelMetadata;
     result: ProviderModelsResult;
   };
   'host.providers.deleteModel': {
@@ -1414,7 +1465,9 @@ export interface HostMethodMap {
   'host.secrets.delete': { params: { key: string }; result: OkResult };
   'host.secrets.list': { params: NoParams; result: { keys: string[] } };
 
-  // 宿主工具目录与执行；只允许内置 / MCP 工具
+  // 宿主工具目录与执行；只允许内置 / MCP 工具。
+  // 执行 `Shizuku` 工具需清单声明 `contributes.shizuku` 且使用者已在插件详情中授权，
+  // 否则返回 SHIZUKU_NOT_DECLARED / SHIZUKU_NOT_AUTHORIZED。
   'host.tools.list': {
     params: { includeSchema?: boolean };
     result: ToolsListResult;

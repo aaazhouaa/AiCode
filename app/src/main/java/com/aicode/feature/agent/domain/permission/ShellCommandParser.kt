@@ -14,6 +14,7 @@ package com.aicode.feature.agent.domain.permission
  *     · 子shell/分组括号 `(` `)`、进程替换 `<(` `>(`（均以裸 `(` 命中）；
  *     · 输出重定向到**绝对路径**（`> /...`、`>> /...`，含引号包裹的绝对路径）——可绕过 cwd 写到工作区外；
  *       但 `/dev/null`、`/dev/stdout`、`/dev/stderr` 仅丢弃输出或映射回当前进程 stdio，不落盘，视为安全；
+ *       `/tmp/` 下不含 `..` 的目标是全局可写临时区，写入不构成越界，同样视为安全；
  *     · 相对输出目标含变量、通配符、家目录展开或越出 cwd 的 `..` 路径；
  *     · 未闭合的引号。
  *   普通相对重定向视为落在工作区内。fd 复制/关闭（`2>&1`、`>&-`）视为安全。输入重定向 `<` 不触发（读取风险较低）。
@@ -22,6 +23,18 @@ package com.aicode.feature.agent.domain.permission
  * - 段首的环境赋值（`FOO=bar cmd`）在取程序名/匹配时被跳过，使 `FOO=bar git ...` 仍按 `git` 处理。
  */
 object ShellCommandParser {
+
+    /**
+     * 触发「不可静态判定」的构造标识：解析结果与测试断言依赖这些稳定字符串，
+     * 展示时由 ToolPermissionPolicyEngine 映射为当前语言的文案。
+     */
+    const val BLOCK_REDIRECT_ABSOLUTE_PREFIX = "输出重定向到绝对路径 "
+    const val BLOCK_REDIRECT_DYNAMIC_PREFIX = "输出重定向到动态路径 "
+    const val BLOCK_REDIRECT_OUTSIDE_PREFIX = "输出重定向可能越出工作区 "
+    const val BLOCK_BACKTICK = "反引号命令替换"
+    const val BLOCK_COMMAND_SUBSTITUTION = "命令替换 \$(...)"
+    const val BLOCK_SUBSHELL_GROUP = "子 shell 或分组括号"
+    const val BLOCK_UNCLOSED_QUOTE = "未闭合的引号"
 
     /**
      * @param segments 顶层每一段的 token 列表（已去引号、按空白分词；重定向算子与目标不入 token）。
@@ -47,6 +60,9 @@ object ShellCommandParser {
     private const val REDIRECT_OUTPUT = 2
 
     private data class SubstFrame(val outerQuote: Int, var parenDepth: Int = 0)
+
+    /** 全局可写临时区前缀：重定向到这里不构成越界；目标含 `..` 时仍按绝对路径拦截。 */
+    private const val SCRATCH_REDIRECT_PREFIX = "/tmp/"
 
     /** 仅丢弃输出或映射回当前进程 stdio 的安全设备路径：不落盘、不越出工作区。 */
     private val SAFE_ABSOLUTE_REDIRECT_TARGETS = setOf(
@@ -88,14 +104,15 @@ object ShellCommandParser {
         fun recordOutputRedirectTarget(target: String) {
             if (target in SAFE_ABSOLUTE_REDIRECT_TARGETS) return
             if (target.startsWith("/")) {
+                if (target.startsWith(SCRATCH_REDIRECT_PREFIX) && ".." !in target.split('/')) return
                 hasUnsafeOutputRedirect = true
-                block("输出重定向到绝对路径 $target")
+                block("$BLOCK_REDIRECT_ABSOLUTE_PREFIX$target")
                 return
             }
             if (target.contains('$') || target.contains('`') || target.startsWith('~') ||
                 target.contains('*') || target.contains('?') || target.contains('[')) {
                 hasUnsafeOutputRedirect = true
-                block("输出重定向到动态路径 $target")
+                block("$BLOCK_REDIRECT_DYNAMIC_PREFIX$target")
                 return
             }
             var depth = 0
@@ -106,7 +123,7 @@ object ShellCommandParser {
                         depth--
                         if (depth < 0) {
                             hasUnsafeOutputRedirect = true
-                            block("输出重定向可能越出工作区 $target")
+                            block("$BLOCK_REDIRECT_OUTSIDE_PREFIX$target")
                             return
                         }
                     }
@@ -188,7 +205,7 @@ object ShellCommandParser {
         }
 
         fun consumeBacktick(inDoubleQuote: Boolean) {
-            block("反引号命令替换")
+            block(BLOCK_BACKTICK)
             token.append('`')
             tokenStarted = true
             if (subRedirectActive) {
@@ -287,7 +304,7 @@ object ShellCommandParser {
                             consumeBacktick(inDoubleQuote = true)
                         }
                         c == '$' && i + 1 < n && command[i + 1] == '(' -> {
-                            block("命令替换 \$(...)")
+                            block(BLOCK_COMMAND_SUBSTITUTION)
                             substStack.addLast(SubstFrame(outerQuote = DOUBLE))
                             quote = NONE
                             token.append('$').append('(')
@@ -344,7 +361,7 @@ object ShellCommandParser {
                             }
                         }
                         c == '$' && i + 1 < n && command[i + 1] == '(' -> {
-                            block("命令替换 \$(...)")
+                            block(BLOCK_COMMAND_SUBSTITUTION)
                             substStack.addLast(SubstFrame(outerQuote = NONE))
                             token.append('$').append('(')
                             tokenStarted = true
@@ -370,7 +387,7 @@ object ShellCommandParser {
                                 }
                             } else {
                                 flushSegment()
-                                block("子 shell 或分组括号")
+                                block(BLOCK_SUBSHELL_GROUP)
                             }
                             i++
                         }
@@ -400,7 +417,7 @@ object ShellCommandParser {
                                 }
                             } else {
                                 flushSegment()
-                                block("子 shell 或分组括号")
+                                block(BLOCK_SUBSHELL_GROUP)
                             }
                             i++
                         }
@@ -575,7 +592,7 @@ object ShellCommandParser {
             }
         }
         finishSubRedirect()
-        if (quote != NONE) block("未闭合的引号") // 未闭合引号：不可信
+        if (quote != NONE) block(BLOCK_UNCLOSED_QUOTE) // 未闭合引号：不可信
         flushSegment()
         return Analysis(segments, blockers.isEmpty(), blockers, hasUnsafeOutputRedirect)
     }

@@ -2,10 +2,11 @@ package com.aicode.feature.workspace.domain
 
 import com.aicode.core.util.BoundedLineReader
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.agent.domain.container.RemoteSshConnection
-import com.aicode.feature.agent.domain.container.friendlySshError
-import com.aicode.feature.workspace.data.repository.WorkspaceRepository
-import com.aicode.feature.workspace.domain.WorkspacePathMapper.Companion.CONTAINER_ROOT
+import com.aicode.feature.execution.domain.BackendExecutionContext
+import com.aicode.feature.execution.domain.RemoteSshConnection
+import com.aicode.feature.execution.domain.friendlySshError
+import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
+import com.aicode.feature.execution.domain.WorkspacePathMapper.Companion.CONTAINER_ROOT
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -30,6 +31,14 @@ import java.nio.file.NoSuchFileException
 import java.util.ArrayDeque
 import java.util.EnumSet
 import javax.inject.Inject
+import com.aicode.core.workspace.AgentConfigKind
+import com.aicode.core.workspace.AgentConfigSnapshot
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.core.workspace.FileEntry
+import com.aicode.core.workspace.FileReadTooLargeException
+import com.aicode.core.workspace.readBytesBounded
+import com.aicode.core.workspace.sha256Fingerprint
+import com.aicode.feature.execution.domain.WorkspacePathMapper
 
 private const val TAG = "RemoteSftpFileAccess"
 
@@ -89,29 +98,40 @@ class RemoteSftpFileAccess @Inject constructor(
      * 租用一条 SFTP 通道执行 [block]。传输层异常时丢弃该通道（下次调用自动重建）后原样抛出；
      * 业务错误（文件不存在/已存在、SFTP 状态码错误）不丢弃。不做自动重试——写操作重试可能重复落盘。
      */
-    private fun <T> withSftp(block: (SFTPClient) -> T): T = runBlocking {
-        withContext(Dispatchers.IO) {
-            val lease = acquireSftpLease()
-            try {
-                guarded(lease.client) { block(lease.client) }
-            } finally {
-                lease.release()
+    private fun <T> withSftp(block: (SFTPClient) -> T): T =
+        runBlocking(BackendExecutionContext.inherit()) {
+            withContext(Dispatchers.IO) {
+                val lease = acquireSftpLease()
+                try {
+                    guarded(lease.client) { block(lease.client) }
+                } finally {
+                    lease.release()
+                }
             }
         }
-    }
 
     /**
      * 在已租用的通道上执行一次阻塞操作（不再重新租用）。供 [readLines] 惰性迭代使用：
      * 整个序列持有同一个通道，`yield` 在操作之外。
      */
-    private fun <T> onSftp(client: SFTPClient, block: () -> T): T = runBlocking {
-        withContext(Dispatchers.IO) { guarded(client) { block() } }
-    }
+    private fun <T> onSftp(client: SFTPClient, block: () -> T): T =
+        runBlocking(BackendExecutionContext.inherit()) {
+            withContext(Dispatchers.IO) { guarded(client) { block() } }
+        }
 
-    private suspend fun acquireSftpLease(): RemoteSshConnection.SftpLease = try {
-        connection.acquireSftp()
-    } catch (e: Exception) {
-        throw IOException(friendlySshError(e), e)
+    private suspend fun acquireSftpLease(): RemoteSshConnection.SftpLease {
+        val generation = connection.connectionGeneration
+        val lease = try {
+            connection.acquireSftp()
+        } catch (e: Exception) {
+            throw IOException(friendlySshError(e), e)
+        }
+        // 等待通道期间连接被替换时，不能让本次路径映射落到新连接上。
+        if (connection.connectionGeneration != generation) {
+            runCatching { lease.release() }
+            throw IOException("SSH 连接已变化，已取消本次文件操作")
+        }
+        return lease
     }
 
     /** 传输层异常时丢弃该通道（下次自动重建）后原样抛出；业务错误不丢弃。 */

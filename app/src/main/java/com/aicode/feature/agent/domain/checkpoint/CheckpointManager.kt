@@ -1,17 +1,22 @@
 package com.aicode.feature.agent.domain.checkpoint
 
 import android.content.Context
+import com.aicode.R
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.agent.data.local.dao.CheckpointDao
-import com.aicode.feature.agent.data.local.entity.CheckpointEntity
-import com.aicode.feature.agent.data.local.entity.CheckpointFileSnapshotEntity
+import com.aicode.feature.agent.domain.model.Checkpoint
+import com.aicode.feature.agent.domain.model.CheckpointFileSnapshot
+import com.aicode.feature.agent.domain.model.DETACHED_FILE_SNAPSHOT
+import com.aicode.feature.agent.domain.repository.CheckpointRepository
 import com.aicode.feature.agent.domain.tool.FileVersionRegistry
 import com.aicode.feature.agent.domain.tool.WorkspaceFileLock
-import com.aicode.feature.workspace.domain.FileAccessProvider
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.core.workspace.FileReadTooLargeException
+import com.aicode.core.workspace.sha256Fingerprint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -32,7 +37,7 @@ data class CheckpointRestoreResult(
 @Singleton
 class CheckpointManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val checkpointDao: CheckpointDao,
+    private val checkpointRepository: CheckpointRepository,
     private val fileAccess: FileAccessProvider,
     private val fileLock: WorkspaceFileLock,
     private val versions: FileVersionRegistry
@@ -53,19 +58,19 @@ class CheckpointManager @Inject constructor(
         sessionId: String,
         userMessageId: String,
         prompt: String
-    ): CheckpointEntity = withContext(Dispatchers.IO) {
+    ): Checkpoint = withContext(Dispatchers.IO) {
         val checkpointId = UUID.randomUUID().toString()
         val snippet = if (prompt.length > 60) prompt.take(60) + "..." else prompt
-        val entity = CheckpointEntity(
+        val checkpoint = Checkpoint(
             id = checkpointId,
             sessionId = sessionId,
             userMessageId = userMessageId,
             promptSnippet = snippet,
             createdAt = System.currentTimeMillis()
         )
-        checkpointDao.insertCheckpoint(entity)
+        checkpointRepository.insertCheckpoint(checkpoint)
         activeCheckpointIds[sessionId] = checkpointId
-        entity
+        checkpoint
     }
 
     fun setActiveCheckpointId(sessionId: String, checkpointId: String?) {
@@ -87,8 +92,36 @@ class CheckpointManager @Inject constructor(
         val checkpointId = activeCheckpointIds[sessionId] ?: return@withContext
 
         // 查重：同一个 checkpointId 内对同一文件只保留最原始的一次快照
-        if (checkpointDao.countSnapshot(checkpointId, filePath) > 0) {
+        if (checkpointRepository.countSnapshot(checkpointId, filePath) > 0) {
             return@withContext
+        }
+
+        val exists = fileAccess.exists(filePath)
+        val changeType = if (exists) "MODIFY" else "CREATE"
+
+        // 快照必须按有界字节读取：指纹与快照内容都来自同一批原始字节，
+        // 避免先 fingerprint/readFile 各整读一次导致大文件 OOM。
+        // 超限在创建快照文件、写 DB 之前直接失败，原文件保持原样。
+        val fingerprint: String?
+        val snapshotContent: String
+        if (exists) {
+            val bytes = try {
+                fileAccess.readBytes(filePath, MAX_SNAPSHOT_BYTES)
+            } catch (e: FileReadTooLargeException) {
+                throw IOException(
+                    context.getString(
+                        R.string.checkpoint_snapshot_too_large,
+                        MAX_SNAPSHOT_BYTES / 1024 / 1024,
+                        filePath
+                    ),
+                    e
+                )
+            }
+            fingerprint = sha256Fingerprint(bytes)
+            snapshotContent = String(bytes, Charsets.UTF_8)
+        } else {
+            fingerprint = null
+            snapshotContent = "" // 标示创建空记录
         }
 
         val snapshotDir = File(baseCheckpointDir, "$sessionId/$checkpointId")
@@ -96,30 +129,11 @@ class CheckpointManager @Inject constructor(
             snapshotDir.mkdirs()
         }
 
-        val exists = fileAccess.exists(filePath)
-        val changeType = if (exists) "MODIFY" else "CREATE"
         val snapshotFileName = "${UUID.randomUUID()}_${File(filePath).name}"
         val snapshotFile = File(snapshotDir, snapshotFileName)
+        snapshotFile.writeText(snapshotContent, Charsets.UTF_8)
 
-        // 记下拍摄时的内容指纹，供回滚前判断「这文件在快照之后是否被别人改过」。
-        // 算不出来（文件过大、IO 异常）就留 null，回滚时按「未知版本」放行——
-        // 版本信息是锦上添花，不能因为它拿不到就让快照本身失败。
-        val fingerprint = if (exists) {
-            runCatching { fileAccess.fingerprint(filePath) }
-                .onFailure { FileLogger.w(TAG, "快照指纹计算失败，按未知版本记录: $filePath", it) }
-                .getOrNull()
-        } else {
-            null
-        }
-
-        if (changeType == "MODIFY") {
-            val originalContent = fileAccess.readFile(filePath)
-            snapshotFile.writeText(originalContent)
-        } else {
-            snapshotFile.writeText("") // 标示创建空记录
-        }
-
-        val snapshotEntity = CheckpointFileSnapshotEntity(
+        val snapshot = CheckpointFileSnapshot(
             id = UUID.randomUUID().toString(),
             checkpointId = checkpointId,
             filePath = filePath,
@@ -127,7 +141,7 @@ class CheckpointManager @Inject constructor(
             changeType = changeType,
             fingerprint = fingerprint
         )
-        checkpointDao.insertFileSnapshot(snapshotEntity)
+        checkpointRepository.insertFileSnapshot(snapshot)
         FileLogger.i(TAG, "快照: session=$sessionId cp=$checkpointId type=$changeType path=$filePath")
     }
 
@@ -160,7 +174,7 @@ class CheckpointManager @Inject constructor(
         sessionId: String,
         targetCheckpointId: String
     ): CheckpointRestoreResult = withContext(Dispatchers.IO) {
-        val allCheckpoints = checkpointDao.getCheckpointsForSession(sessionId)
+        val allCheckpoints = checkpointRepository.getCheckpointsForSession(sessionId)
         val targetIndex = allCheckpoints.indexOfFirst { it.id == targetCheckpointId }
         if (targetIndex == -1) return@withContext CheckpointRestoreResult(0, emptyList())
 
@@ -174,8 +188,9 @@ class CheckpointManager @Inject constructor(
         )
 
         for (cp in checkpointsToRollback) {
-            val snapshots = checkpointDao.getFileSnapshotsForCheckpoint(cp.id)
+            val snapshots = checkpointRepository.getFileSnapshotsForCheckpoint(cp.id)
             for (snapshot in snapshots) {
+                if (snapshot.changeType == DETACHED_FILE_SNAPSHOT) continue
                 val snapshotFile = File(baseCheckpointDir, snapshot.snapshotRelativePath)
                 val displayPath = fileAccess.toDisplayPath(snapshot.filePath)
 
@@ -215,7 +230,7 @@ class CheckpointManager @Inject constructor(
                 } else if (snapshot.changeType == "CREATE") {
                     // 创建快照意味着「这个文件是本会话新建的」，因此常规回滚就是把它删掉。
                     //
-                    // 已知局限：CREATE 快照的 [CheckpointFileSnapshotEntity.fingerprint] 必然是 null
+                    // 已知局限：CREATE 快照的 [CheckpointFileSnapshot.fingerprint] 必然是 null
                     // （拍摄时文件还不存在），所以**无法**判断快照之后是否有人往这个文件里写过东西，
                     // 这里一律删除。要覆盖该场景需要在文件首次写入后补记一次指纹，属后续工作。
                     if (fileAccess.exists(snapshot.filePath)) {
@@ -241,8 +256,8 @@ class CheckpointManager @Inject constructor(
      */
     suspend fun clearSessionCheckpoints(sessionId: String) = withContext(Dispatchers.IO) {
         activeCheckpointIds.remove(sessionId)
-        checkpointDao.deleteFileSnapshotsForSession(sessionId)
-        checkpointDao.deleteCheckpointsForSession(sessionId)
+        checkpointRepository.deleteFileSnapshotsForSession(sessionId)
+        checkpointRepository.deleteCheckpointsForSession(sessionId)
         val sessionDir = File(baseCheckpointDir, sessionId)
         if (sessionDir.exists()) {
             sessionDir.deleteRecursively()
@@ -251,5 +266,8 @@ class CheckpointManager @Inject constructor(
 
     private companion object {
         const val TAG = "CheckpointManager"
+
+        // 与 RemoteSftpFileAccess 的远程整文件上限一致：8 MiB。
+        const val MAX_SNAPSHOT_BYTES = 8L * 1024 * 1024
     }
 }

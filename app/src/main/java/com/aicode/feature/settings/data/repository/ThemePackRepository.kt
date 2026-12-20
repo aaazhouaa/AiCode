@@ -25,6 +25,7 @@ import com.aicode.core.ui.WindowWidthClass
 import com.aicode.core.ui.windowWidthClassOf
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.plugin.data.PluginRegistryStore
+import com.aicode.feature.settings.domain.model.AppThemeMode
 import com.aicode.feature.terminal.domain.model.TerminalThemePreset
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -201,6 +202,9 @@ class ThemePackRepository @Inject constructor(@param:ApplicationContext private 
     internal fun terminalPack(prefs: Preferences): PreparedThemePack? = readSelection(prefs).packs[ThemePackSlot.TERMINAL]
         ?.takeIf { packDir(it.pluginId, it.revision, it.themeId)?.resolve(DETAIL_FILE)?.isFile == true }
 
+    internal fun editorPack(prefs: Preferences): PreparedThemePack? = readSelection(prefs).packs[ThemePackSlot.EDITOR]
+        ?.takeIf { packDir(it.pluginId, it.revision, it.themeId)?.resolve(DETAIL_FILE)?.isFile == true }
+
     internal fun startupIconSet(selection: ThemePackSelection, dark: Boolean, widthDp: Int): ThemeIconSet {
         val keys = if (windowWidthClassOf(widthDp) == WindowWidthClass.EXPANDED) {
             STARTUP_THEME_ICON_KEYS + WIDE_STARTUP_ICON_KEYS
@@ -363,6 +367,10 @@ class ThemePackRepository @Inject constructor(@param:ApplicationContext private 
 
     internal suspend fun useBuiltInIcons() {
         editAppearance { resetSelection(it, ThemePackSlot.ICONS) }
+    }
+
+    internal suspend fun useBuiltInEditorTheme() {
+        editAppearance { resetSelection(it, ThemePackSlot.EDITOR) }
     }
 
     internal suspend fun selectBackground(usePersonal: Boolean) {

@@ -43,13 +43,13 @@ import com.aicode.core.ui.AppSwitch
 import com.aicode.feature.plugin.domain.InstalledPlugin
 import com.aicode.feature.plugin.domain.PluginErrorCode
 import com.aicode.feature.plugin.domain.PluginStatus
-import com.aicode.feature.settings.presentation.component.LazyGroupItem
-import com.aicode.feature.settings.presentation.component.McpPill
-import com.aicode.feature.settings.presentation.component.SettingsDivider
-import com.aicode.feature.settings.presentation.component.SettingsEmptyState
-import com.aicode.feature.settings.presentation.component.SettingsGroup
-import com.aicode.feature.settings.presentation.component.SettingsGroupHeader
-import com.aicode.feature.settings.presentation.component.SettingsRow
+import com.aicode.core.ui.LazyGroupItem
+import com.aicode.core.ui.McpPill
+import com.aicode.core.ui.SettingsDivider
+import com.aicode.core.ui.SettingsEmptyState
+import com.aicode.core.ui.SettingsGroup
+import com.aicode.core.ui.SettingsGroupHeader
+import com.aicode.core.ui.SettingsRow
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Code
@@ -98,9 +98,9 @@ internal fun DevPluginsPage(
                     items = projects,
                     key = { _, project -> project.dirName },
                     contentType = { _, _ -> "dev-row" }
-                ) { index, project ->
+                ) { _, project ->
                     val installed = plugins.firstOrNull { it.id == project.pluginId }
-                    LazyGroupItem(index = index, lastIndex = projects.lastIndex) {
+                    LazyGroupItem {
                         DevPluginRow(
                             project = project,
                             installed = installed,

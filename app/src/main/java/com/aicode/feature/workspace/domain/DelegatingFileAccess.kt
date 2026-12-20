@@ -1,18 +1,23 @@
 package com.aicode.feature.workspace.domain
 
-import com.aicode.feature.agent.domain.container.BackendExecutionContext
-import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
-import com.aicode.feature.settings.data.repository.ExecutionMode
-import com.aicode.feature.settings.data.repository.ExecutionModeHolder
+import com.aicode.feature.execution.domain.BackendExecutionContext
+import com.aicode.feature.execution.domain.ExecutionBackendRegistry
+import com.aicode.feature.execution.domain.ExecutionMode
+import com.aicode.feature.execution.domain.ExecutionModeHolder
 import java.io.File
 import java.io.InputStream
 import java.nio.charset.Charset
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.aicode.core.workspace.AgentConfigKind
+import com.aicode.core.workspace.AgentConfigSnapshot
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.core.workspace.FileEntry
+import com.aicode.feature.execution.domain.WorkspacePathMapper
 
 /**
  * [FileAccessProvider] 的委托层：每次方法调用时按 [ExecutionBackendRegistry.currentBackend]
- * 动态转发到当前激活执行后端的 [com.aicode.feature.agent.domain.container.ExecutionBackend.fileAccess]。
+ * 动态转发到当前激活执行后端的 [com.aicode.feature.execution.domain.ExecutionBackend.fileAccess]。
  *
  * 文件树添加的本机文件夹（[WorkspacePathMapper.LOCAL_FS_ROOT] 下的虚拟路径）在任何执行后端下
  * 都走本地实现 [localFileAccess]：它们就是当前设备上的目录，与远程或插件后端无关。

@@ -1,8 +1,8 @@
 package com.aicode.feature.agent.domain.tool.container
 
-import com.aicode.feature.agent.domain.container.BoundedOutput
-import com.aicode.feature.agent.domain.container.CommandEngine
-import com.aicode.feature.agent.domain.container.CommandEvent
+import com.aicode.feature.execution.domain.BoundedOutput
+import com.aicode.feature.execution.domain.CommandEngine
+import com.aicode.feature.execution.domain.CommandEvent
 import com.aicode.core.task.BackgroundTaskInfo
 import com.aicode.core.task.BackgroundTaskKind
 import com.aicode.core.task.BackgroundTaskRegistry
@@ -16,7 +16,7 @@ import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.agent.domain.tool.ToolStreamEvent
-import com.aicode.feature.workspace.data.repository.WorkspaceRepository
+import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow

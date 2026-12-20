@@ -4,13 +4,10 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.aicode.feature.agent.presentation.AgentAttachment
-import com.aicode.feature.agent.presentation.BACKGROUND_NOTIFICATION_PREFIX
-import com.aicode.feature.agent.presentation.COMPACTION_FAILURE_TOOL_NAME
-import com.aicode.feature.agent.presentation.MessageRole
-import com.aicode.feature.agent.presentation.AgentUIMessage
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.json.Json
+import com.aicode.feature.agent.domain.model.AgentMessageRecord
+import com.aicode.feature.agent.domain.model.AgentMessageUiRow
+import com.aicode.feature.agent.domain.model.AgentUIMessage
+import com.aicode.feature.agent.domain.model.MessageRole
 
 @Entity(
     tableName = "agent_messages",
@@ -58,37 +55,82 @@ data class AgentMessageEntity(
     val ttfbMillis: Int? = null,
     val generationWindowMillis: Int? = null
 ) {
-    fun toUIMessage(): AgentUIMessage {
-        val roleEnum = MessageRole.valueOf(role)
-        return AgentUIMessage(
-            id = id,
-            role = roleEnum,
-            content = content,
-            timestamp = timestamp,
-            toolName = toolName,
-            toolArgs = toolArgs,
-            isError = isError,
-            reasoning = reasoning,
-            attachments = decodeAttachments(attachmentsJson),
-            isCompactionMarker = isCompactionMarker,
-            isContextSummary = isContextSummary,
-            isCompactionFailure = roleEnum == MessageRole.TOOL && toolName == COMPACTION_FAILURE_TOOL_NAME,
-            isBackgroundNotification = roleEnum == MessageRole.USER &&
-                content.startsWith(BACKGROUND_NOTIFICATION_PREFIX),
-            inputTokens = inputTokens,
-            outputTokens = outputTokens,
-            cachedInputTokens = cachedInputTokens,
-            ttfbMillis = ttfbMillis,
-            generationWindowMillis = generationWindowMillis
+    fun toUIMessage(): AgentUIMessage = toUiRow().toUIMessage()
+
+    fun toUiRow(): AgentMessageUiRow = AgentMessageUiRow(
+        id = id,
+        role = role,
+        content = content,
+        timestamp = timestamp,
+        toolName = toolName,
+        toolArgs = toolArgs,
+        isError = isError,
+        reasoning = reasoning,
+        attachmentsJson = attachmentsJson,
+        isCompactionMarker = isCompactionMarker,
+        isContextSummary = isContextSummary,
+        inputTokens = inputTokens,
+        outputTokens = outputTokens,
+        cachedInputTokens = cachedInputTokens,
+        ttfbMillis = ttfbMillis,
+        generationWindowMillis = generationWindowMillis
+    )
+
+    fun toDomain(): AgentMessageRecord = AgentMessageRecord(
+        id = id,
+        sessionId = sessionId,
+        role = MessageRole.valueOf(role),
+        content = content,
+        timestamp = timestamp,
+        toolCallsJson = toolCallsJson,
+        toolCallId = toolCallId,
+        toolName = toolName,
+        toolArgs = toolArgs,
+        isError = isError,
+        reasoning = reasoning,
+        signature = signature,
+        attachmentsJson = attachmentsJson,
+        isCompacted = isCompacted,
+        isContextSummary = isContextSummary,
+        isCompactionMarker = isCompactionMarker,
+        inputTokens = inputTokens,
+        outputTokens = outputTokens,
+        thinkingBlocksJson = thinkingBlocksJson,
+        cachedInputTokens = cachedInputTokens,
+        isContextExcluded = isContextExcluded,
+        compactedBySummaryId = compactedBySummaryId,
+        ttfbMillis = ttfbMillis,
+        generationWindowMillis = generationWindowMillis
+    )
+
+    companion object {
+        fun fromDomain(record: AgentMessageRecord): AgentMessageEntity = AgentMessageEntity(
+            id = record.id,
+            sessionId = record.sessionId,
+            role = record.role.name,
+            content = record.content,
+            timestamp = record.timestamp,
+            toolCallsJson = record.toolCallsJson,
+            toolCallId = record.toolCallId,
+            toolName = record.toolName,
+            toolArgs = record.toolArgs,
+            isError = record.isError,
+            reasoning = record.reasoning,
+            signature = record.signature,
+            attachmentsJson = record.attachmentsJson,
+            isCompacted = record.isCompacted,
+            isContextSummary = record.isContextSummary,
+            isCompactionMarker = record.isCompactionMarker,
+            inputTokens = record.inputTokens,
+            outputTokens = record.outputTokens,
+            thinkingBlocksJson = record.thinkingBlocksJson,
+            cachedInputTokens = record.cachedInputTokens,
+            isContextExcluded = record.isContextExcluded,
+            compactedBySummaryId = record.compactedBySummaryId,
+            ttfbMillis = record.ttfbMillis,
+            generationWindowMillis = record.generationWindowMillis
         )
     }
-
-    private fun decodeAttachments(value: String?): List<AgentAttachment> {
-        if (value.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<AgentAttachment>>(value) }.getOrDefault(emptyList())
-    }
-
-    private companion object {
-        val json = Json { ignoreUnknownKeys = true }
-    }
 }
+
+fun AgentMessageRecord.toEntity(): AgentMessageEntity = AgentMessageEntity.fromDomain(this)

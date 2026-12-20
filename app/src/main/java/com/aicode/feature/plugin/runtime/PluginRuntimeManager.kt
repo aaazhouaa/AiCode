@@ -1,22 +1,23 @@
 package com.aicode.feature.plugin.runtime
 
+import com.aicode.core.net.GitHubMirrorLookup
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.agent.domain.container.CommandEngine
-import com.aicode.feature.agent.domain.container.ContainerInstaller
-import com.aicode.feature.agent.domain.container.ContainerProfile
-import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
-import com.aicode.feature.agent.domain.container.LinuxContainerEngine
+import com.aicode.feature.execution.domain.CommandEngine
+import com.aicode.feature.execution.domain.ContainerInstaller
+import com.aicode.feature.execution.domain.ContainerProfile
+import com.aicode.feature.execution.domain.ExecutionBackendRegistry
+import com.aicode.feature.execution.domain.LinuxContainerEngine
 import com.aicode.feature.plugin.domain.PluginHostException
 import com.aicode.feature.plugin.domain.PluginHostPaths
 import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.plugin.domain.PluginRuntime
-import com.aicode.feature.settings.data.repository.ContainerSettingsRepository
+import com.aicode.feature.execution.domain.ContainerSettings
 import com.aicode.feature.plugin.overlay.PluginOverlayException
 import com.aicode.feature.plugin.overlay.PluginOverlayManager
-import com.aicode.feature.settings.data.repository.ExecutionModeHolder
-import com.aicode.feature.workspace.data.repository.WorkspaceRepository
-import com.aicode.feature.workspace.domain.FileAccessProvider
-import com.aicode.feature.workspace.domain.PathHomeResolver
+import com.aicode.feature.execution.domain.ExecutionModeHolder
+import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.feature.execution.domain.PathHomeResolver
 import java.io.File
 import java.security.SecureRandom
 import java.util.Base64
@@ -29,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -61,14 +63,15 @@ class PluginRuntimeManager @Inject constructor(
     private val pluginManager: PluginManager,
     private val installer: ContainerInstaller,
     private val engine: LinuxContainerEngine,
-    private val containerSettingsRepository: ContainerSettingsRepository,
+    private val containerSettingsRepository: ContainerSettings,
     private val homeResolver: PathHomeResolver,
     private val workspaceRepository: WorkspaceRepository,
     private val executionModeHolder: ExecutionModeHolder,
     private val eventBus: PluginEventBus,
     private val workflowEventBus: PluginWorkflowEventBus,
     private val overlayManager: PluginOverlayManager,
-    private val hostApiDispatcher: PluginHostApiDispatcher
+    private val hostApiDispatcher: PluginHostApiDispatcher,
+    private val githubMirror: GitHubMirrorLookup
 ) {
 
     private class Entry(
@@ -393,6 +396,8 @@ class PluginRuntimeManager @Inject constructor(
                 put("AICODE_IPC_SOCKET", ipc.containerSockPath)
                 put("AICODE_IPC_TOKEN", ipc.token)
             }
+            // 偏好设置里的 GitHub 加速前缀；未配置（直连）时不下发，插件 SDK 的 githubUrl 据此改写。
+            githubMirror.mirror.first().trim().takeIf { it.isNotEmpty() }?.let { put(ENV_GITHUB_MIRROR, it) }
         }
         val transport = PluginProcessTransport(
             pluginId = pluginId,
@@ -559,6 +564,7 @@ class PluginRuntimeManager @Inject constructor(
         const val BACKEND_INVOKE_METHOD = "backend.invoke"
         const val WORKFLOW_INVOKE_METHOD = "workflow.invoke"
         const val WORKFLOW_TIMEOUT_MS = 30 * 60_000L
+        const val ENV_GITHUB_MIRROR = "AICODE_GITHUB_MIRROR"
         const val IPC_DIR = "ipc"
         const val MAX_UNIX_SOCKET_PATH_BYTES = 100
         const val IPC_TOKEN_BYTES = 16

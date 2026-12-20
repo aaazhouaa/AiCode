@@ -1,12 +1,12 @@
 package com.aicode.feature.plugin.runtime
 
-import com.aicode.feature.agent.domain.container.CommandEngine
+import com.aicode.feature.execution.domain.CommandEngine
 import com.aicode.feature.plugin.domain.PluginHostException
 import com.aicode.feature.plugin.domain.PluginHostPaths
 import com.aicode.feature.plugin.overlay.PluginOverlayException
 import com.aicode.feature.plugin.overlay.PluginOverlayManager
-import com.aicode.feature.workspace.domain.FileAccessProvider
-import com.aicode.feature.workspace.domain.PathHomeResolver
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.feature.execution.domain.PathHomeResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -181,6 +181,9 @@ class PluginHostApiDispatcher @Inject constructor(
             "model.read" -> modelService.read(pluginId, params)
             "model.cancel" -> modelService.cancel(pluginId, params)
 
+            "providers.register" -> providerService.register(pluginId, params)
+            "providers.unregister" -> providerService.unregister(pluginId, params)
+            "providers.setBaseUrl" -> providerService.setBaseUrl(pluginId, params)
             "providers.listModels" -> providerService.listModels(pluginId, params)
             "providers.addModel" -> providerService.addModel(pluginId, params)
             "providers.deleteModel" -> providerService.deleteModel(pluginId, params)

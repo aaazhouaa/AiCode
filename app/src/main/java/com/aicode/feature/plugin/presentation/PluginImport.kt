@@ -37,8 +37,8 @@ import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.dialogTextFieldColors
 import com.aicode.feature.plugin.domain.PluginError
 import com.aicode.feature.plugin.domain.PluginErrorCode
-import com.aicode.feature.settings.presentation.component.SettingsGroup
-import com.aicode.feature.settings.presentation.component.SettingsGroupHeader
+import com.aicode.core.ui.SettingsGroup
+import com.aicode.core.ui.SettingsGroupHeader
 import java.net.URI
 
 /** 单次最多逐条列出的导入问题数，其余折叠成「还有 N 个问题」。 */
@@ -69,9 +69,8 @@ internal fun PluginImportHost(viewModel: PluginsViewModel) {
         PluginImportState.Idle -> Unit
         PluginImportState.Reading -> ProgressDialog(R.string.plugins_reading)
         is PluginImportState.Failed -> ImportFailedDialog(current.errors, onDismiss = viewModel::dismissImport)
-        is PluginImportState.Preview -> if (current.installImmediately && current.installing) {
-            ProgressDialog(R.string.plugins_installing)
-        } else {
+        is PluginImportState.Preview -> if (!current.installImmediately || !current.installing) {
+            // 商店安装进度由详情页底部按钮展示，这里不再弹「安装中」对话框。
             PluginPreviewSheet(
                 state = current,
                 onInstall = viewModel::confirmInstall,

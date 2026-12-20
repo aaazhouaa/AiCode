@@ -12,22 +12,22 @@ import com.aicode.feature.agent.data.local.dao.LlmCallRecordDao
 import com.aicode.feature.agent.data.local.dao.TodoItemDao
 import com.aicode.feature.backup.data.local.dao.BackupTargetDao
 import com.aicode.feature.settings.data.local.dao.AIProviderDao
-import com.aicode.feature.settings.domain.repository.AIProviderRepository
 import com.aicode.feature.agent.data.local.database.AgentDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.aicode.feature.agent.data.remote.anthropic.AnthropicApi
 import com.aicode.feature.agent.data.remote.gemini.GeminiApi
+import com.aicode.feature.agent.data.remote.openai.ChatCompletionRequestConverterFactory
 import com.aicode.feature.agent.data.remote.openai.OpenAIApi
-import com.aicode.feature.agent.domain.container.CommandEngine
-import com.aicode.feature.agent.domain.container.DelegatingCommandEngine
-import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
-import com.aicode.feature.agent.domain.container.LinuxContainerEngine
-import com.aicode.feature.agent.domain.container.RemoteSshConnection
-import com.aicode.feature.agent.domain.container.RemoteSshEngine
-import com.aicode.feature.agent.domain.container.SharedPrefsSshHostKeyStore
-import com.aicode.feature.agent.domain.container.SharedPrefsSshLoginKeyStore
-import com.aicode.feature.agent.domain.container.SshHostKeyStore
-import com.aicode.feature.agent.domain.container.SshLoginKeyStore
+import com.aicode.feature.execution.domain.CommandEngine
+import com.aicode.feature.execution.domain.DelegatingCommandEngine
+import com.aicode.feature.execution.domain.ExecutionBackendRegistry
+import com.aicode.feature.execution.domain.LinuxContainerEngine
+import com.aicode.feature.execution.domain.RemoteSshConnection
+import com.aicode.feature.execution.domain.RemoteSshEngine
+import com.aicode.feature.execution.domain.SharedPrefsSshHostKeyStore
+import com.aicode.feature.execution.domain.SharedPrefsSshLoginKeyStore
+import com.aicode.feature.execution.domain.SshHostKeyStore
+import com.aicode.feature.execution.domain.SshLoginKeyStore
 import com.aicode.feature.agent.domain.tool.file.ReadFileTool
 import com.aicode.feature.agent.domain.tool.file.SendFileTool
 import com.aicode.feature.agent.domain.tool.file.GenerateImageTool
@@ -46,22 +46,18 @@ import com.aicode.feature.agent.domain.tool.subagent.TaskTool
 import com.aicode.feature.agent.domain.tool.subagent.MessageParentTool
 import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
 import com.aicode.feature.agent.domain.prompt.SystemPromptProvider
-import com.aicode.feature.agent.domain.provider.ProviderInstanceFactory
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
-import com.aicode.feature.agent.domain.tool.ToolPermissionManager
-import com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine
 import com.aicode.feature.agent.domain.tool.ToolRegistry
-import com.aicode.feature.agent.domain.tool.ToolOutputStore
-import com.aicode.feature.settings.data.remote.ModelMetadataService
 import com.aicode.feature.terminal.domain.DelegatingTerminalSessionProvider
 import com.aicode.feature.terminal.domain.RemoteTerminalSessionManager
 import com.aicode.feature.terminal.domain.TerminalSessionManager
-import com.aicode.feature.terminal.domain.TerminalSessionProvider
-import com.aicode.feature.workspace.domain.FileAccessProvider
+import com.aicode.feature.execution.domain.TerminalSessionProvider
+import com.aicode.core.workspace.FileAccessProvider
 import com.aicode.feature.workspace.domain.DelegatingFileAccess
 import com.aicode.feature.workspace.domain.LocalFileAccess
 import com.aicode.feature.workspace.domain.RemoteSftpFileAccess
 import com.aicode.feature.workspace.domain.RemoteAgentConfigCache
+import com.google.gson.Gson
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -82,27 +78,26 @@ import javax.inject.Singleton
 
 import com.aicode.core.db.MigrationLoader
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.agent.domain.checkpoint.CheckpointManager
 import com.aicode.feature.agent.domain.notification.AgentEventInjector
 import com.aicode.feature.agent.domain.notification.AgentNotificationCenter
 import com.aicode.feature.agent.domain.notification.DefaultAgentEventInjector
 import com.aicode.feature.agent.domain.session.MessagePersistenceUseCase
-import com.aicode.feature.agent.domain.session.SessionUseCase
 import com.aicode.feature.agent.domain.tool.mcp.ManageMcpTool
 import com.aicode.feature.agent.domain.tool.memory.MemoryTool
-import com.aicode.feature.agent.domain.tool.mode.PlanApprovalManager
 import com.aicode.feature.agent.domain.tool.mode.PlanModeTool
 import com.aicode.feature.agent.domain.tool.goal.GoalStatusTool
 import com.aicode.feature.agent.domain.tool.search.WebFetchTool
 import com.aicode.feature.agent.domain.tool.search.WebSearchTool
 import com.aicode.feature.agent.domain.tool.browser.BrowserTool
-import com.aicode.feature.agent.domain.workflow.ContextCompactor
+import com.aicode.feature.agent.domain.workflow.AgentModeTransitions
+import com.aicode.feature.agent.domain.workflow.LlmCallRecorder
+import com.aicode.feature.agent.domain.workflow.LlmRequestPipeline
+import com.aicode.feature.agent.domain.workflow.RunCompactor
 import com.aicode.feature.agent.domain.workflow.StatefulAgentWorkflow
-import com.aicode.feature.settings.data.repository.CompactionModelSettingsRepository
-import com.aicode.feature.settings.data.repository.DefaultModelSettingsRepository
-import com.aicode.feature.settings.data.repository.TitleModelSettingsRepository
+import com.aicode.feature.agent.domain.workflow.ToolCallPipeline
+import com.aicode.feature.agent.domain.workflow.WorkflowModelResolver
 import com.aicode.feature.workspace.data.local.dao.RemoteConnectionDao
-import com.aicode.feature.workspace.data.repository.WorkspaceRepository
+import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -279,11 +274,17 @@ object AgentModule {
     @Provides
     @Singleton
     @Named("OpenAI")
-    fun provideOpenAIRetrofit(client: OkHttpClient): Retrofit {
+    fun provideOpenAIRetrofit(
+        client: OkHttpClient,
+        @ApplicationContext context: Context
+    ): Retrofit {
+        // 两个工厂共用同一默认 Gson，保证 Chat Completions 的 JSON 线格式与原先完全一致。
+        val gson = Gson()
         return Retrofit.Builder()
             .baseUrl("https://api.openai.com/")
             .client(client)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(ChatCompletionRequestConverterFactory.create(gson, context))
+            .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
     }
 
@@ -424,54 +425,28 @@ object AgentModule {
     @Provides
     @Singleton
     fun provideAgentWorkflow(
-        toolRegistry: ToolRegistry,
-        aiProviderRepository: AIProviderRepository,
-        providerInstanceFactory: ProviderInstanceFactory,
         promptProvider: SystemPromptProvider,
-        permissionManager: ToolPermissionManager,
-        policyEngine: ToolPermissionPolicyEngine,
-        contextCompactor: ContextCompactor,
-        planApprovalManager: PlanApprovalManager,
-        toolOutputStore: ToolOutputStore,
-        modelMetadataService: ModelMetadataService,
-        compactionModelSettingsRepository: CompactionModelSettingsRepository,
-        titleModelSettingsRepository: TitleModelSettingsRepository,
-        defaultModelSettingsRepository: DefaultModelSettingsRepository,
-        sessionUseCase: SessionUseCase,
+        modelResolver: WorkflowModelResolver,
+        runCompactor: RunCompactor,
+        llmRequestPipeline: LlmRequestPipeline,
+        toolCallPipeline: ToolCallPipeline,
+        modeTransitions: AgentModeTransitions,
         messagePersistenceUseCase: MessagePersistenceUseCase,
-        checkpointManager: CheckpointManager,
-        llmCallRecordDao: LlmCallRecordDao,
         agentNotificationCenter: AgentNotificationCenter,
-        eventInjector: AgentEventInjector,
-        fileAccess: FileAccessProvider,
-        pluginHookDispatcher: com.aicode.feature.plugin.runtime.PluginHookDispatcher,
-        pluginObservations: com.aicode.feature.plugin.runtime.PluginObservationEvents,
-        @ApplicationContext context: Context
+        callRecorder: LlmCallRecorder,
+        pluginHookDispatcher: com.aicode.feature.agent.domain.hook.AgentHookDispatcher
     ): AgentWorkflow {
         return StatefulAgentWorkflow(
-            toolRegistry,
-            aiProviderRepository,
-            providerInstanceFactory,
             promptProvider,
-            permissionManager,
-            policyEngine,
-            contextCompactor,
-            planApprovalManager,
-            toolOutputStore,
-            modelMetadataService,
-            compactionModelSettingsRepository,
-            titleModelSettingsRepository,
-            defaultModelSettingsRepository,
-            sessionUseCase,
+            modelResolver,
+            runCompactor,
+            llmRequestPipeline,
+            toolCallPipeline,
+            modeTransitions,
             messagePersistenceUseCase,
-            checkpointManager,
-            llmCallRecordDao,
             agentNotificationCenter,
-            eventInjector,
-            fileAccess,
             pluginHookDispatcher,
-            pluginObservations,
-            context
+            callRecorder
         )
     }
 }

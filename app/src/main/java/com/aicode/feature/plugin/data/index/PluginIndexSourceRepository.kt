@@ -11,12 +11,13 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 
-private val Context.pluginIndexDataStore by preferencesDataStore(
+internal val Context.pluginIndexDataStore by preferencesDataStore(
     name = "plugin_index_sources",
     corruptionHandler = preferencesCorruptionHandler
 )
@@ -28,9 +29,7 @@ data class PluginIndexSource(
     val indexUrl: String,
     val official: Boolean,
     val lastFetchedAt: Long = 0
-) {
-    val rootUrl: String get() = indexUrl.substringBeforeLast('/') + "/"
-}
+)
 
 object PluginIndexDefaults {
     const val OFFICIAL_URL = "https://raw.githubusercontent.com/jieapi/AiCode-Plugins-Store/main/index.json"
@@ -79,7 +78,7 @@ class PluginIndexSourceRepository @Inject constructor(
                 .map { it.toModel() }
                 .forEach(::add)
         }
-    }
+    }.distinctUntilChanged()
 
     /** 自定义来源地址，顺序即展示顺序；官方来源不在其中。 */
     val customIndexUrls: Flow<List<String>> = sources.map { list ->
@@ -130,9 +129,12 @@ class PluginIndexSourceRepository @Inject constructor(
 
     private suspend fun updateStored(block: (StoredSources) -> StoredSources) {
         context.pluginIndexDataStore.edit { preferences ->
-            val current = preferences[KEY]?.let { raw ->
-                runCatching { PluginIndexJson.decodeFromString<StoredSources>(raw) }.getOrNull()
-            } ?: StoredSources()
+            val current = when (val raw = preferences[KEY]) {
+                null -> StoredSources()
+                // 读不出来就不动：把空列表写回会把用户自定义源永久覆盖掉
+                else -> runCatching { PluginIndexJson.decodeFromString<StoredSources>(raw) }.getOrNull()
+                    ?: return@edit
+            }
             preferences[KEY] = PluginIndexJson.encodeToString(block(current))
         }
     }
@@ -152,7 +154,7 @@ class PluginIndexSourceRepository @Inject constructor(
         lastFetchedAt = lastFetchedAt
     )
 
-    private companion object {
+    companion object {
         val KEY = stringPreferencesKey("sources_json")
 
         fun normalizeIndexUrl(raw: String): String {

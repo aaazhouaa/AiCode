@@ -5,10 +5,10 @@ import com.aicode.feature.agent.domain.model.ReasoningCapability
 import com.aicode.feature.agent.domain.model.ReasoningEffort
 import com.aicode.feature.agent.domain.model.ReasoningPlan
 import com.aicode.feature.agent.domain.model.ReasoningWire
-import com.aicode.feature.settings.domain.model.AIProviderConfig
-import com.aicode.feature.settings.domain.model.ModelMetadata
-import com.aicode.feature.settings.domain.model.ProviderType
-import com.aicode.feature.settings.domain.model.modelMetadataKey
+import com.aicode.feature.agent.domain.provider.model.AIProviderConfig
+import com.aicode.feature.agent.domain.provider.model.ModelMetadata
+import com.aicode.feature.agent.domain.provider.model.ProviderType
+import com.aicode.feature.agent.domain.provider.model.modelMetadataKey
 
 /**
  * 提供商配置 → 该模型实际走的协议面。
@@ -52,11 +52,12 @@ fun ReasoningCapability.selectableLevelsForUi(): List<ReasoningEffort> =
 /** 是否给「思考」总开关：能关闭，或能力未知（交给用户试）。 */
 fun ReasoningCapability.showsThinkingToggle(): Boolean = canDisable || !isKnown
 
-/** 适配器侧协议判定：按实现类分派，OpenAI 系再看是否切了新版端点。 */
-fun reasoningProtocolOf(provider: AIProvider): ReasoningProtocol = when (provider) {
-    is AnthropicAdapter -> ReasoningProtocol.ANTHROPIC
-    is GeminiAdapter -> ReasoningProtocol.GEMINI
-    else -> if (provider.useResponseApi) ReasoningProtocol.OPENAI_RESPONSES else ReasoningProtocol.OPENAI_CHAT
+/** 适配器侧协议判定：按提供商类型分派，OpenAI 系再看是否切了新版端点。 */
+fun reasoningProtocolOf(provider: AIProvider): ReasoningProtocol = when (provider.providerType) {
+    ProviderType.ANTHROPIC -> ReasoningProtocol.ANTHROPIC
+    ProviderType.GEMINI -> ReasoningProtocol.GEMINI
+    ProviderType.OPENAI ->
+        if (provider.useResponseApi) ReasoningProtocol.OPENAI_RESPONSES else ReasoningProtocol.OPENAI_CHAT
 }
 
 /** 用与适配器完全相同的输入算一次 plan，供调用记录 / 排障展示「实际会发什么」。 */

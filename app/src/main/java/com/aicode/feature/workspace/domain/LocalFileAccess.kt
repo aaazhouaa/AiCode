@@ -20,6 +20,12 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.core.workspace.FileEntry
+import com.aicode.core.workspace.FileReadTooLargeException
+import com.aicode.core.workspace.readBytesBounded
+import com.aicode.core.workspace.sha256Fingerprint
+import com.aicode.feature.execution.domain.WorkspacePathMapper
 
 /**
  * [FileAccessProvider] 的本地实现：包一层 [WorkspacePathMapper]，走 java.io.File 直读。
@@ -94,7 +100,7 @@ class LocalFileAccess @Inject constructor(
         val file = resolve(path)
         // 目录等非普通文件没有「内容版本」可言，返回 null 让调用方放行。
         if (!file.isFile) return null
-        return sha256Fingerprint(file.readBytes())
+        return file.inputStream().use { sha256Fingerprint(it) }
     }
 
     override fun permissions(path: String): String {

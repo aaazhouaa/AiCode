@@ -12,9 +12,9 @@ import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.plugin.domain.PluginManifest
 import com.aicode.feature.plugin.domain.PluginRuntime
 import com.aicode.feature.plugin.domain.PluginStatus
-import com.aicode.feature.workspace.domain.FileAccessProvider
-import com.aicode.feature.workspace.domain.FileReadTooLargeException
-import com.aicode.feature.workspace.domain.PathHomeResolver
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.core.workspace.FileReadTooLargeException
+import com.aicode.feature.execution.domain.PathHomeResolver
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify

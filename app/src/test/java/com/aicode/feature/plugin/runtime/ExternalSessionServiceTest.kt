@@ -1,7 +1,7 @@
 package com.aicode.feature.plugin.runtime
 
 import com.aicode.feature.plugin.domain.InstalledPlugin
-import com.aicode.feature.plugin.domain.LocalizedText
+import com.aicode.core.plugin.LocalizedText
 import com.aicode.feature.plugin.domain.PluginContent
 import com.aicode.feature.plugin.domain.PluginExternalSessionDefinition
 import com.aicode.feature.plugin.domain.PluginExternalSessionHandlersRef
@@ -9,8 +9,8 @@ import com.aicode.feature.plugin.domain.PluginHostException
 import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.plugin.domain.PluginManifest
 import com.aicode.feature.plugin.domain.PluginRuntime
-import com.aicode.feature.plugin.domain.session.ExternalMessageBlock
-import com.aicode.feature.plugin.domain.session.ExternalSessionSummary
+import com.aicode.feature.agent.domain.session.external.ExternalMessageBlock
+import com.aicode.feature.agent.domain.session.external.ExternalSessionSummary
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -296,7 +296,7 @@ class ExternalSessionServiceTest {
             pluginId = "demo.remote",
             sourceId = "harness",
             sessions = listOf(
-                com.aicode.feature.plugin.domain.session.ExternalSessionSummary(
+                com.aicode.feature.agent.domain.session.external.ExternalSessionSummary(
                     id = "demo.remote:harness|s1",
                     sessionId = "s1",
                     sourceKey = "demo.remote:harness",

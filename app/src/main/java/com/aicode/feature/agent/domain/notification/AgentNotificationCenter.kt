@@ -28,6 +28,9 @@ enum class NotificationOutcome { COMPLETED, FAILED, STOPPED }
  * @property changedFiles [AgentNotificationKind.SUBAGENT] 子代理本次改动过的文件路径，帮助父代理判断影响面。
  * @property persistedMessageId [AgentNotificationKind.USER_MESSAGE] 已作为普通用户消息落库的消息 id。
  *   非空时 UI 已把它当作用户气泡展示，送达路径不得再重复落库。
+ * @property errorCode [AgentNotificationKind.SUBAGENT] 因错误中止时工作流给出的原生错误码；正常完成或被停止时为 null。
+ * @property runIndex [AgentNotificationKind.SUBAGENT] 该子代理第几次运行的终态；被 task send 唤醒续跑后递增。
+ * @property changedFileCount [AgentNotificationKind.SUBAGENT] 去重后的改动文件总数，changedFiles 被截断时大于其大小。
  * @property seq [AgentNotificationCenter] 分配的单调序号，供 peek 后精确 ack；未入队时为 0。
  */
 data class PendingNotification(
@@ -45,6 +48,9 @@ data class PendingNotification(
     val resultExcerpt: String? = null,
     val changedFiles: List<String> = emptyList(),
     val persistedMessageId: String? = null,
+    val errorCode: String? = null,
+    val runIndex: Int? = null,
+    val changedFileCount: Int? = null,
     val seq: Long = 0
 )
 
