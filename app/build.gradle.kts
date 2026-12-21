@@ -39,7 +39,7 @@ val gitTagOutput = providers.exec {
     isIgnoreExitValue = true
 }.standardOutput.asText
 
-val fallbackVersionName = providers.gradleProperty("aicode.fallbackVersionName").getOrElse("1.14.0")
+val fallbackVersionName = providers.gradleProperty("aicode.fallbackVersionName").getOrElse("1.15.0")
 
 fun gitVersionName(): String = gitHubTagVersion?.let { raw ->
     Regex("""^(\d+\.\d+\.\d+)""").find(raw)?.groupValues?.get(1)
