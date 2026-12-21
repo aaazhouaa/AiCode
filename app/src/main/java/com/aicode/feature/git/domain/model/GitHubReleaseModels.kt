@@ -8,6 +8,8 @@ data class ReleaseBuildFile(
     val containerPath: String,
     val name: String,
     val size: Long,
+    /** 最后修改时间（epoch 毫秒）。 */
+    val lastModified: Long,
     /** 相对仓库根的来源目录，如 `app/build/outputs/apk/armsolo/release`。 */
     val sourceDir: String
 )

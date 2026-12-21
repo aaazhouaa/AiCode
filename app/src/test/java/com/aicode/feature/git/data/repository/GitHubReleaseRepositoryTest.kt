@@ -32,7 +32,8 @@ class GitHubReleaseRepositoryTest {
 
     private fun dir(name: String) = FileEntry(name, isDirectory = true, size = 0, lastModified = 0)
 
-    private fun file(name: String, size: Long) = FileEntry(name, isDirectory = false, size = size, lastModified = 0)
+    private fun file(name: String, size: Long, lastModified: Long = 0) =
+        FileEntry(name, isDirectory = false, size = size, lastModified = lastModified)
 
     private fun createRepository(
         git: GitRepository = mockk(),
@@ -52,7 +53,7 @@ class GitHubReleaseRepositoryTest {
             "~/workspace/app/build/outputs/apk/armsolo" to listOf(dir("release")),
             "~/workspace/app/build/outputs/apk/armsolo/release" to listOf(
                 file("output-metadata.json", 45),
-                file("app-armsolo-release.apk", 123),
+                file("app-armsolo-release.apk", 123, lastModified = 1700000000000L),
                 dir("baselineProfiles")
             ),
             "~/workspace/app/build/outputs/bundle" to listOf(dir("armsoloRelease"), dir("legacy")),
@@ -94,6 +95,7 @@ class GitHubReleaseRepositoryTest {
             files.first { it.name == "app-armsolo-release.apk" }.containerPath
         )
         assertEquals(123L, files.first { it.name == "app-armsolo-release.apk" }.size)
+        assertEquals(1700000000000L, files.first { it.name == "app-armsolo-release.apk" }.lastModified)
     }
 
     @Test

@@ -68,6 +68,9 @@ import compose.icons.feathericons.ChevronDown
 import compose.icons.feathericons.Edit2
 import compose.icons.feathericons.UploadCloud
 import compose.icons.feathericons.X
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -537,6 +540,7 @@ private fun ReleaseFileRow(
                 }
             }
             val subtitle = buildString {
+                formatDateTime(item.lastModified)?.let { append(it).append(" · ") }
                 append(formatBytes(item.size))
                 item.sourceDir?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
             }
@@ -544,7 +548,7 @@ private fun ReleaseFileRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -576,6 +580,13 @@ private fun uploadNameErrorText(error: UploadNameError): String = when (error) {
     UploadNameError.INVALID_NAME -> stringResource(R.string.git_release_rename_error_invalid_name)
     UploadNameError.DUPLICATE -> stringResource(R.string.git_release_rename_error_duplicate)
 }
+
+private val fileDateTimeFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.getDefault())
+
+private fun formatDateTime(epochMs: Long): String? =
+    if (epochMs <= 0L) null
+    else Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(fileDateTimeFormatter)
 
 private fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024 * 1024 -> String.format(Locale.US, "%.2f GB", bytes / 1024.0 / 1024 / 1024)

@@ -2,6 +2,7 @@ package com.aicode.feature.git.data.repository
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.aicode.core.net.GitHubApi
 import com.aicode.core.net.GitHubApiException
@@ -44,7 +45,8 @@ class NoGitHubTokenException : IOException("GitHub token missing")
 data class PickedReleaseFile(
     val file: File,
     val name: String,
-    val size: Long
+    val size: Long,
+    val lastModified: Long
 )
 
 /**
@@ -137,6 +139,7 @@ class GitHubReleaseRepository @Inject constructor(
                     containerPath = "$dir/${entry.name}",
                     name = entry.name,
                     size = entry.size,
+                    lastModified = entry.lastModified,
                     sourceDir = sourceDir
                 )
             }
@@ -147,16 +150,27 @@ class GitHubReleaseRepository @Inject constructor(
     /** 把系统文件选择器返回的 Uri 复制到应用 cache，返回缓存文件、显示名与大小；读取失败返回 null。 */
     suspend fun importPickedUri(uri: Uri): PickedReleaseFile? = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        val displayName = runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        var displayName: String? = null
+        var lastModified = 0L
+        runCatching {
+            resolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+                null,
+                null,
+                null
+            )?.use { cursor ->
                 if (cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index >= 0) cursor.getString(index) else null
-                } else {
-                    null
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIndex >= 0) displayName = cursor.getString(nameIndex)
+                    val modifiedIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    if (modifiedIndex >= 0 && !cursor.isNull(modifiedIndex)) {
+                        lastModified = cursor.getLong(modifiedIndex)
+                    }
                 }
             }
-        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        val resolvedName = displayName?.trim()?.takeIf { it.isNotEmpty() }
             ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: DEFAULT_PICKED_NAME
         val dir = pickedCacheDir().apply { if (!exists()) mkdirs() }
@@ -171,7 +185,13 @@ class GitHubReleaseRepository @Inject constructor(
             runCatching { cacheFile.delete() }
             null
         } else {
-            PickedReleaseFile(cacheFile, displayName, cacheFile.length())
+            if (lastModified > 0) runCatching { cacheFile.setLastModified(lastModified) }
+            PickedReleaseFile(
+                file = cacheFile,
+                name = resolvedName,
+                size = cacheFile.length(),
+                lastModified = lastModified.takeIf { it > 0 } ?: cacheFile.lastModified()
+            )
         }
     }
 

@@ -9,6 +9,7 @@ data class ReleaseDraftFile(
     val name: String,
     val uploadName: String,
     val size: Long,
+    val lastModified: Long,
     val sourceDir: String?,
     val picked: Boolean,
     val containerPath: String?,

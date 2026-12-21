@@ -22,6 +22,7 @@ class ReleaseDraftStoreTest {
                     name = "app.apk",
                     uploadName = "renamed.apk",
                     size = 123,
+                    lastModified = 1700000000000L,
                     sourceDir = "app/build/outputs/apk/armsolo/release",
                     picked = false,
                     containerPath = "~/workspace/app/build/outputs/apk/armsolo/release/app.apk",
