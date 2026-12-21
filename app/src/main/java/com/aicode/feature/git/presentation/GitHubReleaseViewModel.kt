@@ -168,10 +168,9 @@ class GitHubReleaseViewModel @Inject constructor(
         }
     }
 
-    fun onSheetClosed() {
-        if (_state.value.publishing) return
+    /** 离开页面时保存草稿；应用运行期间再次进入会恢复。 */
+    fun onPageClosed() {
         persistDraft()
-        _state.value = UiState(loading = true)
     }
 
     /** 保存当前表单与文件列表到进程内草稿；应用关闭（进程结束）后草稿自然清除。 */

@@ -1,5 +1,6 @@
 package com.aicode.feature.git.presentation.component
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -26,11 +29,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,20 +50,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
-import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.dialogTextFieldColors
+import com.aicode.core.ui.settingsPageBackground
 import com.aicode.feature.git.domain.model.UploadNameError
 import com.aicode.feature.git.domain.model.isNewTagInput
 import com.aicode.feature.git.presentation.GitHubReleaseViewModel
 import com.aicode.feature.git.presentation.ReleaseFileItem
 import com.aicode.feature.git.presentation.ReleaseRepoError
 import compose.icons.FeatherIcons
+import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.ChevronDown
 import compose.icons.feathericons.Edit2
 import compose.icons.feathericons.UploadCloud
@@ -67,19 +71,18 @@ import compose.icons.feathericons.X
 import java.util.Locale
 
 /**
- * 发布 GitHub Release 弹层：选择/输入 Tag、填写标题与描述、勾选 release 构建产物或自选文件，
+ * 发布 GitHub Release 全屏页面：选择/输入 Tag、填写标题与描述、勾选 release 构建产物或自选文件，
  * 支持编辑上传文件名。同一 Tag 已有 Release 时由仓库层删除其已有资源并重新上传。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GitHubReleaseSheet(
-    onDismiss: () -> Unit,
-    onNavigateToGit: (() -> Unit)? = null,
-    viewModel: GitHubReleaseViewModel = hiltViewModel()
+fun GitHubReleaseScreen(
+    viewModel: GitHubReleaseViewModel,
+    onNavigateBack: () -> Unit,
+    onNavigateToGit: (() -> Unit)? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tagsExpanded by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<ReleaseFileItem?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -87,55 +90,47 @@ fun GitHubReleaseSheet(
 
     LaunchedEffect(Unit) { viewModel.load() }
     DisposableEffect(Unit) {
-        onDispose { viewModel.onSheetClosed() }
+        onDispose { viewModel.onPageClosed() }
     }
 
     val pickFilesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         viewModel.addPickedUris(uris)
     }
 
-    AdaptiveModalBottomSheet(
-        onDismissRequest = { if (!state.publishing) onDismiss() },
-        sheetState = sheetState,
-        sheetGesturesEnabled = false,
-        dragHandle = null,
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = true,
-            shouldDismissOnClickOutside = false
-        ),
-        dismissOnClickOutside = false,
-        dismissOnBackPress = true,
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
+    // 发布中禁止返回，避免中断创建 Release / 上传资产。
+    BackHandler(enabled = state.publishing) { }
+
+    Scaffold(
+        containerColor = settingsPageBackground(),
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.git_release_title)) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = settingsPageBackground(),
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                ),
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack, enabled = !state.publishing) {
+                        Icon(
+                            FeatherIcons.ArrowLeft,
+                            contentDescription = stringResource(R.string.common_back)
+                        )
+                    }
+                }
+            )
+        }
+    ) { padding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.lg)
-                .padding(top = Spacing.md, bottom = Spacing.xl),
+                .padding(top = Spacing.sm, bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = stringResource(R.string.git_release_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                IconButton(onClick = { if (!state.publishing) onDismiss() }, enabled = !state.publishing) {
-                    Icon(
-                        FeatherIcons.X,
-                        contentDescription = stringResource(R.string.git_release_close),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
             when {
                 state.loading -> {
                     Row(
@@ -379,7 +374,7 @@ fun GitHubReleaseSheet(
                                             Text(stringResource(R.string.git_release_open_in_browser))
                                         }
                                     }
-                                    TextButton(onClick = onDismiss) {
+                                    TextButton(onClick = onNavigateBack) {
                                         Text(stringResource(R.string.git_release_close))
                                     }
                                 }

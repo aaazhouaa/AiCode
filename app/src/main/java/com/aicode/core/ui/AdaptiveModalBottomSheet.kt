@@ -96,10 +96,6 @@ fun AdaptiveModalBottomSheet(
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.windowInsets },
     properties: ModalBottomSheetProperties = ModalBottomSheetDefaults.properties,
     sheetGesturesEnabled: Boolean = true,
-    /** 宽屏 Dialog 模式下点击外部空白处是否收起；紧凑屏由 [properties] 的 shouldDismissOnClickOutside 控制。 */
-    dismissOnClickOutside: Boolean = true,
-    /** 宽屏 Dialog 模式下系统返回是否收起；紧凑屏由 [properties] 的 shouldDismissOnBackPress 控制。 */
-    dismissOnBackPress: Boolean = true,
     dialogMaxWidth: Dp = 560.dp,
     alwaysBottom: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
@@ -131,11 +127,7 @@ fun AdaptiveModalBottomSheet(
     } else {
         Dialog(
             onDismissRequest = onDismissRequest,
-            properties = DialogProperties(
-                dismissOnBackPress = dismissOnBackPress,
-                dismissOnClickOutside = dismissOnClickOutside,
-                usePlatformDefaultWidth = false
-            )
+            properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Surface(
                 modifier = modifier

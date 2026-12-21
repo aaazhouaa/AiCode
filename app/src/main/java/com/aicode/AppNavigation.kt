@@ -526,6 +526,7 @@ fun AppNavigation(
                     openFile = openFile,
                     openFileDrawer = openFileDrawer,
                     openWorkbench = openWorkbench,
+                    openRelease = { navController.navigate("release") },
                     runPluginEntry = runPluginEntry,
                     onboardingUiState = onboardingUiState,
                     onboardingCoordinator = onboardingCoordinator,

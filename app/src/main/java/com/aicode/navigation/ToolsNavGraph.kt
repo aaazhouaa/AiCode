@@ -8,12 +8,14 @@ import com.aicode.feature.browser.presentation.BrowserScreen
 import com.aicode.feature.browser.presentation.BrowserViewModel
 import com.aicode.feature.credentials.presentation.component.CredentialScreen
 import com.aicode.feature.credentials.presentation.CredentialViewModel
+import com.aicode.feature.git.presentation.GitHubReleaseViewModel
 import com.aicode.feature.git.presentation.GitViewModel
+import com.aicode.feature.git.presentation.component.GitHubReleaseScreen
 import com.aicode.feature.git.presentation.component.GitScreen
 import com.aicode.feature.terminal.presentation.TerminalViewModel
 import com.aicode.feature.terminal.presentation.component.TerminalScreen
 
-/** 终端 / 浏览器 / Git / 凭据四个全屏工具路由。 */
+/** 终端 / 浏览器 / Git / 凭据 / 发布 Release 五个全屏工具路由。 */
 internal fun NavGraphBuilder.toolsNavGraph(
     navController: NavHostController,
     openFile: (String, Int) -> Unit
@@ -51,6 +53,18 @@ internal fun NavGraphBuilder.toolsNavGraph(
         CredentialScreen(
             viewModel = credentialViewModel,
             onNavigateBack = { navController.popBackStack() }
+        )
+    }
+    composable("release") {
+        val releaseViewModel: GitHubReleaseViewModel = hiltViewModel()
+        GitHubReleaseScreen(
+            viewModel = releaseViewModel,
+            onNavigateBack = { navController.popBackStack() },
+            onNavigateToGit = {
+                navController.navigate("git") {
+                    popUpTo("release") { inclusive = true }
+                }
+            }
         )
     }
 }
