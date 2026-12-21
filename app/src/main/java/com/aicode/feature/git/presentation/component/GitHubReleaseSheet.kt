@@ -26,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.R
@@ -95,6 +97,14 @@ fun GitHubReleaseSheet(
     AdaptiveModalBottomSheet(
         onDismissRequest = { if (!state.publishing) onDismiss() },
         sheetState = sheetState,
+        sheetGesturesEnabled = false,
+        dragHandle = null,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = true,
+            shouldDismissOnClickOutside = false
+        ),
+        dismissOnClickOutside = false,
+        dismissOnBackPress = true,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
@@ -103,7 +113,7 @@ fun GitHubReleaseSheet(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
+                .padding(top = Spacing.md, bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             Row(
@@ -404,6 +414,7 @@ fun GitHubReleaseSheet(
     renameTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { if (!state.publishing) renameTarget = null },
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text(stringResource(R.string.git_release_rename_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {

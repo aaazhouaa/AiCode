@@ -10,6 +10,9 @@ import com.aicode.core.net.GitHubRateLimitException
 import com.aicode.feature.git.data.repository.GitHubReleaseRepository
 import com.aicode.feature.git.data.repository.NoGitHubTokenException
 import com.aicode.feature.git.data.repository.PickedReleaseFile
+import com.aicode.feature.git.data.repository.ReleaseDraft
+import com.aicode.feature.git.data.repository.ReleaseDraftFile
+import com.aicode.feature.git.data.repository.ReleaseDraftStore
 import com.aicode.feature.git.data.repository.ReleaseRepoResolution
 import com.aicode.feature.git.domain.GitHubRepoRef
 import com.aicode.feature.git.domain.model.ReleasePublishSource
@@ -60,6 +63,7 @@ data class ReleaseSuccess(
 @HiltViewModel
 class GitHubReleaseViewModel @Inject constructor(
     private val repository: GitHubReleaseRepository,
+    private val draftStore: ReleaseDraftStore,
     @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -91,7 +95,9 @@ class GitHubReleaseViewModel @Inject constructor(
         if (current.publishing || !current.loading) return
         _state.value = UiState(loading = true)
         viewModelScope.launch {
-            runCatching { repository.cleanupPickedFiles() }
+            val storedDraft = draftStore.load()
+            // 新进程没有草稿时清掉上次会话残留的自选文件缓存；有草稿则保留其引用的缓存文件。
+            if (storedDraft == null) runCatching { repository.cleanupPickedFiles() }
             val hasToken = runCatching { repository.hasGitHubToken() }.getOrDefault(false)
             val resolution = runCatching { repository.resolveCurrentRepo() }.getOrNull()
             if (resolution !is ReleaseRepoResolution.Ready) {
@@ -110,28 +116,51 @@ class GitHubReleaseViewModel @Inject constructor(
                 return@launch
             }
             val repo = resolution.repo
-            val files = runCatching {
+            val draft = storedDraft?.takeIf { it.repoFullName == repo.fullName }
+            val scanned = runCatching {
                 repository.listReleaseBuildFiles(repository.repoRootContainerPath())
             }.getOrDefault(emptyList())
+            val draftFiles = draft?.files.orEmpty().associateBy { it.id }
+            val buildItems = scanned.map { file ->
+                val id = "build:${file.containerPath}"
+                val saved = draftFiles[id]
+                ReleaseFileItem(
+                    id = id,
+                    name = file.name,
+                    uploadName = saved?.uploadName ?: file.name,
+                    size = file.size,
+                    sourceDir = file.sourceDir,
+                    picked = false,
+                    containerPath = file.containerPath,
+                    localFile = null,
+                    selected = saved?.selected ?: false
+                )
+            }
+            val pickedItems = draftFiles.values.filter { it.picked }.mapNotNull { saved ->
+                val local = saved.localFilePath?.let(::File)
+                if (local == null || !local.isFile) return@mapNotNull null
+                ReleaseFileItem(
+                    id = saved.id,
+                    name = saved.name,
+                    uploadName = saved.uploadName,
+                    size = local.length(),
+                    sourceDir = null,
+                    picked = true,
+                    containerPath = null,
+                    localFile = local,
+                    selected = saved.selected
+                )
+            }
             val tagsResult = runCatching { repository.loadTags(repo) }
             _state.update {
                 it.copy(
                     loading = false,
                     repo = repo,
                     hasToken = hasToken,
-                    files = files.map { file ->
-                        ReleaseFileItem(
-                            id = "build:${file.containerPath}",
-                            name = file.name,
-                            uploadName = file.name,
-                            size = file.size,
-                            sourceDir = file.sourceDir,
-                            picked = false,
-                            containerPath = file.containerPath,
-                            localFile = null,
-                            selected = false
-                        )
-                    },
+                    files = buildItems + pickedItems,
+                    tag = draft?.tag.orEmpty(),
+                    title = draft?.title.orEmpty(),
+                    body = draft?.body.orEmpty(),
                     tags = tagsResult.getOrDefault(emptyList()),
                     tagsError = tagsResult.exceptionOrNull()?.let(::errorMessage)
                 )
@@ -141,23 +170,54 @@ class GitHubReleaseViewModel @Inject constructor(
 
     fun onSheetClosed() {
         if (_state.value.publishing) return
+        persistDraft()
         _state.value = UiState(loading = true)
-        viewModelScope.launch { runCatching { repository.cleanupPickedFiles() } }
+    }
+
+    /** 保存当前表单与文件列表到进程内草稿；应用关闭（进程结束）后草稿自然清除。 */
+    private fun persistDraft() {
+        val current = _state.value
+        if (current.loading || current.publishing || current.importingPicked || current.success != null) return
+        val repo = current.repo ?: return
+        draftStore.save(
+            ReleaseDraft(
+                repoFullName = repo.fullName,
+                tag = current.tag,
+                title = current.title,
+                body = current.body,
+                files = current.files.map { item ->
+                    ReleaseDraftFile(
+                        id = item.id,
+                        name = item.name,
+                        uploadName = item.uploadName,
+                        size = item.size,
+                        sourceDir = item.sourceDir,
+                        picked = item.picked,
+                        containerPath = item.containerPath,
+                        localFilePath = item.localFile?.absolutePath,
+                        selected = item.selected
+                    )
+                }
+            )
+        )
     }
 
     fun onTagChange(value: String) {
         if (_state.value.publishing) return
         _state.update { it.copy(tag = value, errorText = null) }
+        persistDraft()
     }
 
     fun onTitleChange(value: String) {
         if (_state.value.publishing) return
         _state.update { it.copy(title = value, errorText = null) }
+        persistDraft()
     }
 
     fun onBodyChange(value: String) {
         if (_state.value.publishing) return
         _state.update { it.copy(body = value, errorText = null) }
+        persistDraft()
     }
 
     fun toggleFile(id: String) {
@@ -168,6 +228,7 @@ class GitHubReleaseViewModel @Inject constructor(
                 errorText = null
             )
         }
+        persistDraft()
     }
 
     /** 校验改名：格式与已选文件中的重名。返回 null 表示可提交。 */
@@ -187,12 +248,14 @@ class GitHubReleaseViewModel @Inject constructor(
                 errorText = null
             )
         }
+        persistDraft()
     }
 
     fun removePickedFile(id: String) {
         if (_state.value.publishing) return
         val item = _state.value.files.firstOrNull { it.id == id && it.picked } ?: return
         _state.update { it.copy(files = it.files.filterNot { file -> file.id == id }, errorText = null) }
+        persistDraft()
         item.localFile?.let { file ->
             viewModelScope.launch(Dispatchers.IO) { runCatching { file.delete() } }
         }
@@ -229,6 +292,7 @@ class GitHubReleaseViewModel @Inject constructor(
                     errorText = if (failed) context.getString(R.string.git_release_error_pick_failed) else it.errorText
                 )
             }
+            persistDraft()
         }
     }
 
@@ -299,6 +363,7 @@ class GitHubReleaseViewModel @Inject constructor(
                         }
                     }
                 )
+                draftStore.clear()
                 _state.update {
                     it.copy(
                         publishing = false,
