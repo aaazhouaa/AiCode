@@ -85,13 +85,13 @@ import compose.icons.feathericons.EyeOff
 import compose.icons.feathericons.GitBranch
 import compose.icons.feathericons.Tag
 import compose.icons.feathericons.RotateCcw
-import compose.icons.feathericons.Search
 import compose.icons.feathericons.User
 import compose.icons.feathericons.X
 
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.graphics.RectangleShape
 import com.aicode.core.ui.AppTextField
+import com.aicode.core.ui.ModelSearchField
 import com.aicode.core.ui.dialogTextFieldColors
 import kotlinx.coroutines.launch
 
@@ -185,29 +185,24 @@ internal fun LogTab(
                 .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                labelComposable = {
-                    Text(
-                        text = stringResource(R.string.git_search_commits_hint),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false
-                    )
-                },
-                leadingIcon = {
-                    Icon(FeatherIcons.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                },
-                trailingIcon = if (searchQuery.isNotEmpty()) {
+            ModelSearchField(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = stringResource(R.string.git_search_commits_hint),
+                placeholderStyle = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+                trailing = if (searchQuery.isNotEmpty()) {
                     {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(FeatherIcons.X, contentDescription = null, modifier = Modifier.size(16.dp))
+                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(24.dp)) {
+                            Icon(
+                                FeatherIcons.X,
+                                contentDescription = null,
+                                tint = MaterialTheme.semanticColors.subtleText,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
-                } else null,
-                singleLine = true,
-                modifier = Modifier.weight(1f)
+                } else null
             )
             Spacer(Modifier.width(Spacing.sm))
             AuthorFilterButton(
@@ -330,7 +325,7 @@ private fun AuthorFilterButton(
         Surface(
             color = MaterialTheme.semanticColors.mutedSurface,
             shape = RoundedCornerShape(Radius.pill),
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(40.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -342,7 +337,7 @@ private fun AuthorFilterButton(
                 Icon(
                     imageVector = FeatherIcons.User,
                     contentDescription = stringResource(R.string.git_filter_by_author),
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = if (selected != null) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -399,7 +394,7 @@ private fun GraphToggleButton(
     Surface(
         color = MaterialTheme.semanticColors.mutedSurface,
         shape = RoundedCornerShape(Radius.pill),
-        modifier = modifier.size(36.dp)
+        modifier = modifier.size(40.dp)
     ) {
         Box(
             modifier = Modifier
@@ -413,7 +408,7 @@ private fun GraphToggleButton(
                 contentDescription = stringResource(
                     if (hidden) R.string.git_graph_mode_show else R.string.git_graph_mode_hidden
                 ),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(20.dp),
                 tint = if (hidden) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.primary
             )

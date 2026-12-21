@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -244,6 +245,7 @@ internal fun ModelSearchField(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.semanticColors.capsuleSurface,
     placeholderColor: Color = MaterialTheme.semanticColors.subtleText,
+    placeholderStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     iconKey: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
@@ -282,7 +284,7 @@ internal fun ModelSearchField(
                 if (query.isEmpty()) {
                     Text(
                         text = placeholder,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = placeholderStyle,
                         color = placeholderColor,
                         maxLines = 1
                     )

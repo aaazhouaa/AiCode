@@ -101,13 +101,13 @@ fun WorkspaceHeaderSelector(
             Text(
                 text = stringResource(R.string.workspace_current_prefix),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.primary,
                 maxLines = 1
             )
             Text(
                 text = current?.let(displayName) ?: stringResource(R.string.workspace_select),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
