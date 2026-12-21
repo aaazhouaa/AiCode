@@ -16,6 +16,9 @@ import com.aicode.feature.agent.domain.provider.model.ProviderType
 import com.aicode.core.net.ProxyType
 import com.aicode.feature.agent.domain.provider.model.sanitized
 
+/** 新建供应商时面板脚本的默认值：内置的后台任务监控脚本。 */
+internal const val DEFAULT_PROVIDER_DASHBOARD_SCRIPT = "background_task.py"
+
 /** 供应商编辑页的表单状态：字段值、列表项、配置组装与脏检查。 */
 internal class ProviderEditorState(
     private val context: Context,
@@ -40,7 +43,9 @@ internal class ProviderEditorState(
     var useResponseWebSocket by mutableStateOf(initialProvider?.useResponseWebSocket ?: false)
     var anthropicCacheBreakpoints by mutableStateOf(initialProvider?.anthropicCacheBreakpoints ?: true)
     var openaiChatCacheKey by mutableStateOf(initialProvider?.openaiChatCacheKey ?: false)
-    var dashboardScriptPath by mutableStateOf(initialProvider?.dashboardScriptPath ?: "")
+    var dashboardScriptPath by mutableStateOf(
+        initialProvider?.dashboardScriptPath ?: DEFAULT_PROVIDER_DASHBOARD_SCRIPT
+    )
     val scriptParams = mutableStateListOf<Pair<String, String>>().apply {
         addAll(initialProvider?.scriptParams?.toList() ?: emptyList())
     }
@@ -103,14 +108,14 @@ internal class ProviderEditorState(
     ).sanitized()
 
     // 新建场景下判断用户是否填写了实质内容：名称、API Key、Base URL 任一非空白，或已添加模型 / DIY 脚本参数。
-    // 全空白时退出编辑页（防止新建一个名为「默认供应商」的空记录）。
+    // 全空白时退出编辑页（防止新建一个名为「默认供应商」的空记录）；面板脚本保持预填的默认值不算实质输入。
     fun hasSubstantiveInput(): Boolean =
         initialProvider != null ||
             name.isNotBlank() ||
             apiKey.isNotBlank() ||
             apiKeys.any { it.value.isNotBlank() } ||
             baseUrl.isNotBlank() ||
-            dashboardScriptPath.isNotBlank() ||
+            (dashboardScriptPath.isNotBlank() && dashboardScriptPath != DEFAULT_PROVIDER_DASHBOARD_SCRIPT) ||
             scriptParams.any { it.first.isNotBlank() } ||
             customHeaders.any { it.first.isNotBlank() } ||
             models.isNotEmpty()

@@ -88,7 +88,7 @@ AiCode 不自带模型。需要先接一个供应商，给它添加模型，再�
 
 **余额/用量面板**
 
-把脚本放在 `~/.aicode/scripts/` 下，支持 Python、Bash、Node。编辑页选「面板脚本」，点「运行测试」可以预览。脚本参数以 `AICODE_KEY_<KEY>` 环境变量注入（KEY 会转大写，只保留字母、数字和下划线）；参数值支持 `{{PROVIDER_API_KEY}}`、`{{BASE_URL}}`、`{{MODEL}}` 等占位符。完整变量、占位符和卡片 JSON 见[自定义面板](/advanced/dashboard-cards)。
+把脚本放在 `~/.aicode/scripts/` 下，支持 Python、Bash、Node。编辑页选「面板脚本」，点「运行测试」可以预览。新建供应商时面板脚本默认填入内置的 `background_task.py`（后台任务监控），不需要可清空或改选。脚本参数以 `AICODE_KEY_<KEY>` 环境变量注入（KEY 会转大写，只保留字母、数字和下划线）；参数值支持 `{{PROVIDER_API_KEY}}`、`{{BASE_URL}}`、`{{MODEL}}` 等占位符。完整变量、占位符和卡片 JSON 见[自定义面板](/advanced/dashboard-cards)。
 :::
 
 
