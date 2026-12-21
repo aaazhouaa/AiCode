@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
@@ -39,6 +40,7 @@ import com.aicode.feature.agent.presentation.component.openSentAttachment
 import com.aicode.feature.editor.presentation.CodeEditorScreen
 import com.aicode.feature.editor.presentation.CodeEditorViewModel
 import com.aicode.feature.editor.presentation.EditorEditSessionRegistry
+import com.aicode.feature.git.presentation.component.GitHubReleaseSheet
 import com.aicode.feature.onboarding.domain.OnboardingCoordinator
 import com.aicode.feature.onboarding.domain.OnboardingStep
 import com.aicode.feature.onboarding.domain.OnboardingUiState
@@ -118,6 +120,7 @@ internal fun NavGraphBuilder.chatNavGraph(state: ChatNavGraphState) {
         // 拖动把手时要把位移像素换算成分栏比例，所以记下容器实测宽度与左栏宽度。
         var rowWidthPx by remember { mutableIntStateOf(0) }
         var leftPaneWidthPx by remember { mutableIntStateOf(0) }
+        var showReleaseSheet by remember { mutableStateOf(false) }
 
         val chatSurface: @Composable () -> Unit = {
             CompositionLocalProvider(
@@ -136,6 +139,7 @@ internal fun NavGraphBuilder.chatNavGraph(state: ChatNavGraphState) {
                     showMenuButton = true,
                     onNavigateToTerminal = { state.openWorkbench(WorkbenchPaneKind.TERMINAL) },
                     onNavigateToGit = { state.openWorkbench(WorkbenchPaneKind.GIT) },
+                    onOpenRelease = { showReleaseSheet = true },
                     onEnterTouchLock = state.onEnterTouchLock,
                     pluginEntries = state.headerPluginEntries,
                     pluginLanguageTag = state.pluginLanguageTag,
@@ -272,6 +276,15 @@ internal fun NavGraphBuilder.chatNavGraph(state: ChatNavGraphState) {
                     }
                 }
             }
+        }
+        if (showReleaseSheet) {
+            GitHubReleaseSheet(
+                onDismiss = { showReleaseSheet = false },
+                onNavigateToGit = {
+                    showReleaseSheet = false
+                    state.openWorkbench(WorkbenchPaneKind.GIT)
+                }
+            )
         }
     }
 }

@@ -1,0 +1,340 @@
+package com.aicode.feature.git.data.repository
+
+import android.content.Context
+import com.aicode.core.net.GitHubApi
+import com.aicode.core.net.GitHubApiException
+import com.aicode.core.net.GitHubTokenLookup
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.core.workspace.FileEntry
+import com.aicode.feature.git.domain.GitHubRepoRef
+import com.aicode.feature.git.domain.GitRepository
+import com.aicode.feature.git.domain.model.ReleasePublishSource
+import com.aicode.feature.git.domain.model.ReleasePublishStage
+import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import java.io.File
+import java.io.FileNotFoundException
+import java.nio.file.Files
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GitHubReleaseRepositoryTest {
+
+    private val repo = GitHubRepoRef("owner", "repo")
+
+    private fun dir(name: String) = FileEntry(name, isDirectory = true, size = 0, lastModified = 0)
+
+    private fun file(name: String, size: Long) = FileEntry(name, isDirectory = false, size = size, lastModified = 0)
+
+    private fun createRepository(
+        git: GitRepository = mockk(),
+        fileAccess: FileAccessProvider = mockk(),
+        api: GitHubApi = mockk(),
+        tokenLookup: GitHubTokenLookup = mockk()
+    ) = GitHubReleaseRepository(git, fileAccess, api, tokenLookup, mockk<Context>())
+
+    @Test
+    fun listReleaseBuildFiles_scansRootAndFirstLevelModules() = runTest {
+        val tree = mapOf(
+            "~/workspace" to listOf(
+                dir("app"), dir("terminal-emulator"), dir("docs-site"), dir(".git"), dir("build")
+            ),
+            "~/workspace/app/build/outputs" to listOf(dir("apk"), dir("bundle")),
+            "~/workspace/app/build/outputs/apk" to listOf(dir("armsolo")),
+            "~/workspace/app/build/outputs/apk/armsolo" to listOf(dir("release")),
+            "~/workspace/app/build/outputs/apk/armsolo/release" to listOf(
+                file("output-metadata.json", 45),
+                file("app-armsolo-release.apk", 123),
+                dir("baselineProfiles")
+            ),
+            "~/workspace/app/build/outputs/bundle" to listOf(dir("armsoloRelease"), dir("legacy")),
+            "~/workspace/app/build/outputs/bundle/armsoloRelease" to listOf(
+                file("app-armsolo-release.aab", 456)
+            ),
+            "~/workspace/app/build/outputs/bundle/legacy" to listOf(dir("release")),
+            "~/workspace/app/build/outputs/bundle/legacy/release" to listOf(
+                file("legacy-release.aab", 12)
+            ),
+            "~/workspace/terminal-emulator/build/outputs" to listOf(dir("apk")),
+            "~/workspace/terminal-emulator/build/outputs/apk" to listOf(dir("release")),
+            "~/workspace/terminal-emulator/build/outputs/apk/release" to listOf(file("lib.aar", 7)),
+            "~/workspace/docs-site/build/outputs" to emptyList()
+        )
+        val fileAccess = mockk<FileAccessProvider>()
+        every { fileAccess.listFiles(any()) } answers {
+            val path = firstArg<String>()
+            tree[path] ?: throw FileNotFoundException(path)
+        }
+        every { fileAccess.isDirectory(any()) } answers {
+            val path = firstArg<String>()
+            tree.containsKey(path)
+        }
+        val files = createRepository(fileAccess = fileAccess).listReleaseBuildFiles("~/workspace")
+
+        assertEquals(
+            listOf(
+                "app/build/outputs/apk/armsolo/release" to "app-armsolo-release.apk",
+                "app/build/outputs/apk/armsolo/release" to "output-metadata.json",
+                "app/build/outputs/bundle/armsoloRelease" to "app-armsolo-release.aab",
+                "app/build/outputs/bundle/legacy/release" to "legacy-release.aab",
+                "terminal-emulator/build/outputs/apk/release" to "lib.aar"
+            ),
+            files.map { it.sourceDir to it.name }
+        )
+        assertEquals(
+            "~/workspace/app/build/outputs/apk/armsolo/release/app-armsolo-release.apk",
+            files.first { it.name == "app-armsolo-release.apk" }.containerPath
+        )
+        assertEquals(123L, files.first { it.name == "app-armsolo-release.apk" }.size)
+    }
+
+    @Test
+    fun listReleaseBuildFiles_missingDirectoriesAreSkipped() = runTest {
+        val fileAccess = mockk<FileAccessProvider>()
+        every { fileAccess.listFiles(any()) } throws FileNotFoundException("missing")
+        every { fileAccess.isDirectory(any()) } returns false
+        val files = createRepository(fileAccess = fileAccess).listReleaseBuildFiles("~/workspace")
+        assertTrue(files.isEmpty())
+    }
+
+    @Test
+    fun resolveCurrentRepo_parsesGitHubRemoteAndSelectsEffectiveRepo() = runTest {
+        val git = mockk<GitRepository>()
+        coEvery { git.discoverRepos() } returns listOf("/root/workspace")
+        every { git.currentRepoPath } returns null
+        every { git.setRepoPath("/root/workspace") } just Runs
+        coEvery { git.getRepoUrl() } returns "git@github.com:owner/repo.git"
+
+        val resolution = createRepository(git = git).resolveCurrentRepo()
+
+        assertEquals(ReleaseRepoResolution.Ready(repo), resolution)
+        verify(exactly = 1) { git.setRepoPath("/root/workspace") }
+    }
+
+    @Test
+    fun resolveCurrentRepo_reportsUnsupportedAndMissingRemote() = runTest {
+        val git = mockk<GitRepository>()
+        coEvery { git.discoverRepos() } returns listOf("/root/workspace")
+        every { git.currentRepoPath } returns "/root/workspace"
+        every { git.setRepoPath(any()) } just Runs
+        coEvery { git.getRepoUrl() } returns "https://gitee.com/owner/repo.git"
+        assertEquals(ReleaseRepoResolution.UnsupportedRemote, createRepository(git = git).resolveCurrentRepo())
+
+        coEvery { git.getRepoUrl() } returns ""
+        assertEquals(ReleaseRepoResolution.NoRemote, createRepository(git = git).resolveCurrentRepo())
+
+        coEvery { git.discoverRepos() } returns emptyList()
+        assertEquals(ReleaseRepoResolution.NoGitRepo, createRepository(git = git).resolveCurrentRepo())
+    }
+
+    @Test
+    fun loadTags_parsesNamesAndRequestsPerPage100() = runTest {
+        val api = mockk<GitHubApi>()
+        coEvery { api.getJsonDetailed("https://api.github.com/repos/owner/repo/tags?per_page=100") } returns
+            """[{"name":"v1.0.0"},{"name":"v1.1.0"},{"other":1}]"""
+        val repository = createRepository(api = api)
+
+        assertEquals(listOf("v1.0.0", "v1.1.0"), repository.loadTags(repo))
+    }
+
+    @Test
+    fun publish_withoutExistingRelease_createsReleaseAndUploads() = runTest {
+        val api = mockk<GitHubApi>()
+        val tokenLookup = mockk<GitHubTokenLookup>()
+        coEvery { tokenLookup.tokenFor("github.com") } returns "token"
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/tags/v1.0.0")
+        } throws GitHubApiException(404, "Not Found")
+        val postBody = slot<String>()
+        coEvery {
+            api.postJson("https://api.github.com/repos/owner/repo/releases", capture(postBody))
+        } returns """{"id":42,"html_url":"https://github.com/owner/repo/releases/tag/v1.0.0"}"""
+        val uploadUrl = slot<String>()
+        coEvery {
+            api.postFile(capture(uploadUrl), any(), "application/vnd.android.package-archive", any())
+        } returns """{"id":100}"""
+        val fileAccess = mockk<FileAccessProvider>()
+        val temp = Files.createTempFile("release", ".apk").toFile().apply { writeBytes(ByteArray(1024)) }
+        val containerPath = "~/workspace/app/build/outputs/apk/armsolo/release/app-armsolo-release.apk"
+        every { fileAccess.copyToLocal(containerPath) } returns temp
+        val repository = createRepository(fileAccess = fileAccess, api = api, tokenLookup = tokenLookup)
+        val stages = mutableListOf<ReleasePublishStage>()
+        var readyId = -1L
+        var readyUrl = ""
+
+        val result = repository.publish(
+            repo = repo,
+            tag = "v1.0.0",
+            title = "",
+            body = "release notes",
+            sources = listOf(ReleasePublishSource.BuildOutput(containerPath, "app-armsolo-release.apk")),
+            onReleaseReady = { id, url ->
+                readyId = id
+                readyUrl = url
+            },
+            onStage = { stages += it }
+        )
+
+        assertEquals(42L, result.releaseId)
+        assertEquals("https://github.com/owner/repo/releases/tag/v1.0.0", result.htmlUrl)
+        assertEquals(1, result.uploadedCount)
+        assertEquals(42L, readyId)
+        assertEquals(result.htmlUrl, readyUrl)
+        assertTrue(postBody.captured.contains("\"tag_name\":\"v1.0.0\""))
+        assertTrue(postBody.captured.contains("\"name\":\"v1.0.0\""))
+        assertTrue(postBody.captured.contains("\"body\":\"release notes\""))
+        assertEquals(
+            "https://uploads.github.com/repos/owner/repo/releases/42/assets?name=app-armsolo-release.apk",
+            uploadUrl.captured
+        )
+        assertTrue(stages.any { it is ReleasePublishStage.PreparingFiles })
+        assertTrue(stages.any { it is ReleasePublishStage.CheckingRelease })
+        assertTrue(stages.any { it is ReleasePublishStage.Uploading })
+        coVerify(exactly = 0) { api.patchJson(any(), any()) }
+        coVerify(exactly = 0) { api.delete(any()) }
+        temp.delete()
+    }
+
+    @Test
+    fun publish_withExistingRelease_updatesMetadataDeletesAssetsAndUploads() = runTest {
+        val api = mockk<GitHubApi>()
+        val tokenLookup = mockk<GitHubTokenLookup>()
+        coEvery { tokenLookup.tokenFor("github.com") } returns "token"
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/tags/v1.0.0")
+        } returns """{"id":7,"html_url":"https://github.com/owner/repo/releases/tag/v1.0.0"}"""
+        val patchBody = slot<String>()
+        coEvery {
+            api.patchJson("https://api.github.com/repos/owner/repo/releases/7", capture(patchBody))
+        } returns "{}"
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/7/assets?per_page=100&page=1")
+        } returns """[{"id":11,"name":"old.apk"},{"id":12,"name":"old.aab"}]"""
+        coEvery { api.delete(any()) } returns ""
+        val uploadUrl = slot<String>()
+        coEvery { api.postFile(capture(uploadUrl), any(), any(), any()) } returns "{}"
+        val temp = Files.createTempFile("release", ".apk").toFile().apply { writeBytes(ByteArray(16)) }
+        val repository = createRepository(api = api, tokenLookup = tokenLookup)
+
+        val result = repository.publish(
+            repo = repo,
+            tag = "v1.0.0",
+            title = "Release title",
+            body = "Release body",
+            sources = listOf(ReleasePublishSource.Picked(temp, "new.apk")),
+            onReleaseReady = { _, _ -> },
+            onStage = {}
+        )
+
+        assertEquals(7L, result.releaseId)
+        assertTrue(patchBody.captured.contains("\"name\":\"Release title\""))
+        assertTrue(patchBody.captured.contains("\"body\":\"Release body\""))
+        coVerify(exactly = 1) { api.delete("https://api.github.com/repos/owner/repo/releases/assets/11") }
+        coVerify(exactly = 1) { api.delete("https://api.github.com/repos/owner/repo/releases/assets/12") }
+        coVerify(exactly = 0) { api.postJson(any(), any()) }
+        assertEquals(
+            "https://uploads.github.com/repos/owner/repo/releases/7/assets?name=new.apk",
+            uploadUrl.captured
+        )
+        temp.delete()
+    }
+
+    @Test
+    fun publish_withExistingRelease_keepsMetadataWhenBlank() = runTest {
+        val api = mockk<GitHubApi>()
+        val tokenLookup = mockk<GitHubTokenLookup>()
+        coEvery { tokenLookup.tokenFor("github.com") } returns "token"
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/tags/v1.0.0")
+        } returns """{"id":7,"html_url":"https://github.com/owner/repo/releases/tag/v1.0.0"}"""
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/7/assets?per_page=100&page=1")
+        } returns "[]"
+        coEvery { api.postFile(any(), any(), any(), any()) } returns "{}"
+        val temp = Files.createTempFile("release", ".apk").toFile().apply { writeBytes(ByteArray(8)) }
+        val repository = createRepository(api = api, tokenLookup = tokenLookup)
+
+        repository.publish(
+            repo = repo,
+            tag = "v1.0.0",
+            title = "  ",
+            body = "",
+            sources = listOf(ReleasePublishSource.Picked(temp, "new.apk")),
+            onReleaseReady = { _, _ -> },
+            onStage = {}
+        )
+
+        coVerify(exactly = 0) { api.patchJson(any(), any()) }
+        coVerify(exactly = 0) { api.delete(any()) }
+        temp.delete()
+    }
+
+    @Test
+    fun publish_withExistingRelease_deletesAllAssetPages() = runTest {
+        val api = mockk<GitHubApi>()
+        val tokenLookup = mockk<GitHubTokenLookup>()
+        coEvery { tokenLookup.tokenFor("github.com") } returns "token"
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/tags/v1.0.0")
+        } returns """{"id":7,"html_url":"https://github.com/owner/repo/releases/tag/v1.0.0"}"""
+        val page1 = (1..100).joinToString(",", "[", "]") { """{"id":$it,"name":"a$it"}""" }
+        val page2 = """[{"id":101,"name":"a101"}]"""
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/7/assets?per_page=100&page=1")
+        } returns page1
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/7/assets?per_page=100&page=2")
+        } returns page2
+        coEvery { api.delete(any()) } returns ""
+        coEvery { api.postFile(any(), any(), any(), any()) } returns "{}"
+        val temp = Files.createTempFile("release", ".apk").toFile().apply { writeBytes(ByteArray(8)) }
+        val repository = createRepository(api = api, tokenLookup = tokenLookup)
+
+        repository.publish(
+            repo = repo,
+            tag = "v1.0.0",
+            title = "",
+            body = "",
+            sources = listOf(ReleasePublishSource.Picked(temp, "new.apk")),
+            onReleaseReady = { _, _ -> },
+            onStage = {}
+        )
+
+        coVerify(exactly = 101) { api.delete(any()) }
+        coVerify(exactly = 1) { api.delete("https://api.github.com/repos/owner/repo/releases/assets/101") }
+        temp.delete()
+    }
+
+    @Test
+    fun publish_withoutToken_throwsAndDoesNotCallApi() = runTest {
+        val api = mockk<GitHubApi>()
+        val tokenLookup = mockk<GitHubTokenLookup>()
+        coEvery { tokenLookup.tokenFor("github.com") } returns null
+        val temp = Files.createTempFile("release", ".apk").toFile().apply { writeBytes(ByteArray(8)) }
+        val repository = createRepository(api = api, tokenLookup = tokenLookup)
+
+        val error = runCatching {
+            repository.publish(
+                repo = repo,
+                tag = "v1.0.0",
+                title = "",
+                body = "",
+                sources = listOf(ReleasePublishSource.Picked(temp, "new.apk")),
+                onReleaseReady = { _, _ -> },
+                onStage = {}
+            )
+        }.exceptionOrNull()
+
+        assertTrue(error is NoGitHubTokenException)
+        coVerify(exactly = 0) { api.postJson(any(), any()) }
+        temp.delete()
+    }
+}

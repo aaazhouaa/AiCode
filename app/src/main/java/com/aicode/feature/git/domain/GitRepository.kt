@@ -12,6 +12,7 @@ import com.aicode.feature.git.domain.model.GitStash
 import com.aicode.feature.git.domain.model.GitStatus
 import com.aicode.feature.git.domain.model.GitTag
 import com.aicode.feature.execution.domain.ExecutionModeHolder
+import com.aicode.feature.execution.domain.WorkspacePathMapper
 import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -132,6 +133,22 @@ class GitRepository @Inject constructor(
 
     /** 当前工作区根路径（git 命令的默认执行目录）。 */
     fun workspaceRoot(): String = workspaceRepository.currentPath()
+
+    /**
+     * 当前仓库根在容器视角的路径（`~/workspace` 或 `~/workspace/<相对路径>`）。
+     * 供 FileAccessProvider 扫描仓库内的 release 构建产物目录。
+     */
+    fun repoContainerPath(): String {
+        val workspace = workspaceRepository.currentPath().trimEnd('/')
+        val repo = repoCwd().trimEnd('/')
+        if (repo == workspace) return WorkspacePathMapper.CONTAINER_ROOT
+        val relative = repo.removePrefix("$workspace/").trim('/')
+        return if (relative.isEmpty()) {
+            WorkspacePathMapper.CONTAINER_ROOT
+        } else {
+            "${WorkspacePathMapper.CONTAINER_ROOT}/$relative"
+        }
+    }
 
     /**
      * 执行一条 `git` **写**子命令，据退出码判成败：非零（真实失败）抛 [GitCommandFailureException]

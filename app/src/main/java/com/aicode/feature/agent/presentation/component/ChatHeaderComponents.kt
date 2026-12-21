@@ -68,6 +68,7 @@ import compose.icons.feathericons.Menu
 import compose.icons.feathericons.MoreVertical
 import compose.icons.feathericons.Plus
 import compose.icons.feathericons.Terminal
+import compose.icons.feathericons.UploadCloud
 
 @Composable
 internal fun ChatHeader(
@@ -79,6 +80,7 @@ internal fun ChatHeader(
     onNewChat: () -> Unit,
     onNavigateToTerminal: () -> Unit,
     onNavigateToGit: () -> Unit,
+    onOpenRelease: () -> Unit = {},
     onEnterTouchLock: () -> Unit = {},
     currentMode: AgentMode,
     onToggleMode: (AgentMode) -> Unit,
@@ -161,6 +163,7 @@ internal fun ChatHeader(
                 WorkbenchMenuButton(
                     terminalActive = terminalActive,
                     onNavigateToTerminal = onNavigateToTerminal,
+                    onOpenRelease = onOpenRelease,
                     onEnterTouchLock = onEnterTouchLock,
                     pluginEntries = pluginEntries,
                     pluginLanguageTag = pluginLanguageTag,
@@ -187,11 +190,12 @@ internal fun ChatHeader(
     }
 }
 
-/** 顶栏工作台菜单：终端与插件槽位共用溢出入口；Git 已独立为顶栏图标按钮。 */
+/** 顶栏工作台菜单：终端、发布 Release 与插件槽位共用溢出入口；Git 已独立为顶栏图标按钮。 */
 @Composable
 private fun WorkbenchMenuButton(
     terminalActive: Boolean,
     onNavigateToTerminal: () -> Unit,
+    onOpenRelease: () -> Unit,
     onEnterTouchLock: () -> Unit,
     pluginEntries: List<PluginUiEntry>,
     pluginLanguageTag: String,
@@ -233,6 +237,16 @@ private fun WorkbenchMenuButton(
                 onClick = {
                     expanded = false
                     onEnterTouchLock()
+                }
+            )
+            WorkbenchMenuItem(
+                iconKey = "chat.release",
+                icon = FeatherIcons.UploadCloud,
+                label = stringResource(R.string.git_release_menu),
+                active = false,
+                onClick = {
+                    expanded = false
+                    onOpenRelease()
                 }
             )
             if (pluginEntries.isNotEmpty()) {
