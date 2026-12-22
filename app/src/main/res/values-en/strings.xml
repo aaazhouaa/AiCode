@@ -1403,7 +1403,9 @@
     <string name="git_release_go_git">Go to Git page</string>
     <string name="git_release_tag_label">Tag</string>
     <string name="git_release_tag_hint">Choose an existing tag or enter a new tag</string>
-    <string name="git_release_tag_new_hint">New tag: it will be created from the latest commit on the remote default branch when publishing</string>
+    <string name="git_release_tag_new_hint">New tag: a missing v prefix is added on publish, and the tag is created from the latest commit on the remote default branch</string>
+    <string name="git_release_tag_local_create_hint">Local tag: not on GitHub yet. It will be created at the commit the local tag points to when publishing.</string>
+    <string name="git_release_tags_loading">Loading tags…</string>
     <string name="git_release_tags_empty">No existing tags. Enter a new tag directly.</string>
     <string name="git_release_tags_load_failed">Failed to load tags: %1$s</string>
     <string name="git_release_title_label">Title (optional)</string>
@@ -1430,6 +1432,7 @@
     <string name="git_release_duplicate_names">Upload file names of selected files must be unique</string>
     <string name="git_release_stage_preparing">Preparing %1$s (%2$d/%3$d)</string>
     <string name="git_release_stage_checking">Checking existing release…</string>
+    <string name="git_release_stage_creating_tag">Creating remote tag %1$s…</string>
     <string name="git_release_stage_updating">Updating release info…</string>
     <string name="git_release_stage_deleting">Deleting old asset %1$s (%2$d/%3$d)</string>
     <string name="git_release_stage_uploading">Uploading %1$s (%2$d/%3$d)</string>

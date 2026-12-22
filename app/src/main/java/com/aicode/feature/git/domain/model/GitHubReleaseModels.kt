@@ -33,6 +33,7 @@ sealed interface ReleasePublishSource {
 sealed interface ReleasePublishStage {
     data class PreparingFiles(val index: Int, val total: Int, val uploadName: String) : ReleasePublishStage
     data object CheckingRelease : ReleasePublishStage
+    data class CreatingTag(val tag: String) : ReleasePublishStage
     data class UpdatingRelease(val releaseId: Long) : ReleasePublishStage
     data class DeletingAssets(val index: Int, val total: Int, val assetName: String) : ReleasePublishStage
     data class Uploading(
@@ -80,4 +81,11 @@ fun hasDuplicateUploadNames(names: List<String>): Boolean = names.size != names.
 fun isNewTagInput(input: String, tags: List<String>): Boolean {
     val tag = input.trim()
     return tag.isNotEmpty() && tags.none { it == tag }
+}
+
+/** 手动填写的 Tag 缺少 `v` 前缀时自动补全，如 `1.0` → `v1.0`；空白或已带前缀时仅去首尾空白。 */
+fun ensureReleaseTagVPrefix(input: String): String {
+    val tag = input.trim()
+    if (tag.isEmpty()) return tag
+    return if (tag.first() == 'v' || tag.first() == 'V') tag else "v$tag"
 }

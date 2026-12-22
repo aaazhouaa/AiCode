@@ -99,6 +99,10 @@ class GitHubReleaseRepository @Inject constructor(
         }.filter { it.isNotBlank() }
     }
 
+    /** 本地 Tag 名列表（与云端 Tag 一起供发布页下拉选择）；本地读取失败返回空列表。 */
+    suspend fun loadLocalTags(): List<String> =
+        runCatching { gitRepository.localTagNames() }.getOrDefault(emptyList())
+
     /**
      * 扫描当前项目 release 构建产物目录并列出其中的普通文件（不递归，忽略子目录）：
      * 根模块与一级子模块的 `build/outputs/apk/<flavor>/release`、`build/outputs/bundle/<flavor>Release`
@@ -252,6 +256,7 @@ class GitHubReleaseRepository @Inject constructor(
                 api.delete(apiUrl("repos", repo.owner, repo.repo, "releases", "assets", asset.id.toString()))
             }
         } else {
+            ensureRemoteTagFromLocal(repo, tag, onStage)
             val payload = JsonObject().apply {
                 addProperty("tag_name", tag)
                 addProperty("name", title.trim().ifBlank { tag })
@@ -280,6 +285,45 @@ class GitHubReleaseRepository @Inject constructor(
     private data class ExistingRelease(val id: Long, val htmlUrl: String)
 
     private data class ExistingAsset(val id: Long, val name: String)
+
+    /**
+     * 本地存在该 Tag 且云端还没有时，按本地 Tag 指向的提交在云端创建同名 Tag，
+     * 避免 GitHub 创建 Release 时把不存在的 Tag 建到远程默认分支的最新提交上。
+     * 本地不存在或云端已有该 Tag 时保持原行为。
+     */
+    private suspend fun ensureRemoteTagFromLocal(
+        repo: GitHubRepoRef,
+        tag: String,
+        onStage: (ReleasePublishStage) -> Unit
+    ) {
+        val sha = gitRepository.localTagCommitHash(tag) ?: return
+        if (remoteTagExists(repo, tag)) return
+        onStage(ReleasePublishStage.CreatingTag(tag))
+        val payload = JsonObject().apply {
+            addProperty("ref", "refs/tags/$tag")
+            addProperty("sha", sha)
+        }
+        try {
+            api.postJson(apiUrl("repos", repo.owner, repo.repo, "git", "refs"), payload.toString())
+        } catch (e: GitHubApiException) {
+            // 并发发布或页面加载后云端被他人创建同名 Tag 时视为已存在。
+            if (e.statusCode == 422 && e.message?.contains("already exists", ignoreCase = true) == true) return
+            throw e
+        }
+    }
+
+    private suspend fun remoteTagExists(repo: GitHubRepoRef, tag: String): Boolean {
+        val segments = buildList {
+            addAll(listOf("repos", repo.owner, repo.repo, "git", "ref", "tags"))
+            addAll(tag.split('/'))
+        }
+        return try {
+            api.getJsonDetailed(apiUrl(*segments.toTypedArray()))
+            true
+        } catch (e: GitHubApiException) {
+            if (e.statusCode == 404) false else throw e
+        }
+    }
 
     private suspend fun findReleaseByTag(repo: GitHubRepoRef, tag: String): ExistingRelease? {
         val url = apiUrl("repos", repo.owner, repo.repo, "releases", "tags", tag)

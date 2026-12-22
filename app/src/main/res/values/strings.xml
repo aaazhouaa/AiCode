@@ -1402,7 +1402,9 @@
     <string name="git_release_go_git">前往 Git 页</string>
     <string name="git_release_tag_label">Tag</string>
     <string name="git_release_tag_hint">选择已有 Tag 或输入新 Tag</string>
-    <string name="git_release_tag_new_hint">新 Tag：发布时将基于远程默认分支最新提交自动创建</string>
+    <string name="git_release_tag_new_hint">新 Tag：发布时自动补全 v 前缀，并基于远程默认分支最新提交创建</string>
+    <string name="git_release_tag_local_create_hint">本地 Tag：云端不存在，发布时将按本地 Tag 指向的提交自动创建</string>
+    <string name="git_release_tags_loading">正在加载 Tag…</string>
     <string name="git_release_tags_empty">暂无已有 Tag，可直接输入新 Tag</string>
     <string name="git_release_tags_load_failed">加载 Tag 列表失败：%1$s</string>
     <string name="git_release_title_label">标题（可选）</string>
@@ -1429,6 +1431,7 @@
     <string name="git_release_duplicate_names">已选文件的上传文件名不能重复</string>
     <string name="git_release_stage_preparing">正在准备文件 %1$s（%2$d/%3$d）</string>
     <string name="git_release_stage_checking">正在检查已有 Release…</string>
+    <string name="git_release_stage_creating_tag">正在创建云端 Tag %1$s…</string>
     <string name="git_release_stage_updating">正在更新 Release 信息…</string>
     <string name="git_release_stage_deleting">正在删除旧资源 %1$s（%2$d/%3$d）</string>
     <string name="git_release_stage_uploading">正在上传 %1$s（%2$d/%3$d）</string>

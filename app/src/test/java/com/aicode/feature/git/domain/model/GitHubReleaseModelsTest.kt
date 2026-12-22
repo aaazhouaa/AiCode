@@ -37,4 +37,14 @@ class GitHubReleaseModelsTest {
         assertFalse(isNewTagInput("  ", listOf("v1.0.0")))
         assertTrue(isNewTagInput("v1.0.0", emptyList()))
     }
+
+    @Test
+    fun ensureReleaseTagVPrefix_addsMissingPrefix() {
+        assertEquals("v1.0", ensureReleaseTagVPrefix("1.0"))
+        assertEquals("v1.0", ensureReleaseTagVPrefix("  1.0  "))
+        assertEquals("v1.0", ensureReleaseTagVPrefix("v1.0"))
+        assertEquals("V1.0", ensureReleaseTagVPrefix("V1.0"))
+        assertEquals("", ensureReleaseTagVPrefix(""))
+        assertEquals("", ensureReleaseTagVPrefix("   "))
+    }
 }

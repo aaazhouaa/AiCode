@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,7 @@ import com.aicode.feature.git.presentation.ReleaseRepoError
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.ChevronDown
+import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Edit2
 import compose.icons.feathericons.UploadCloud
 import compose.icons.feathericons.X
@@ -87,6 +89,7 @@ fun GitHubReleaseScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     var tagsExpanded by remember { mutableStateOf(false) }
+    var tagFocused by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<ReleaseFileItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<UploadNameError?>(null) }
@@ -190,17 +193,36 @@ fun GitHubReleaseScreen(
                         }
                     }
 
+                    val cloudTagSet = state.tags.toSet()
+                    val localOnlyTags = state.localTags.filterNot { it in cloudTagSet }
+                    val displayTags = state.tags + localOnlyTags
                     Box(modifier = Modifier.fillMaxWidth()) {
                         AppTextField(
                             value = state.tag,
                             onValueChange = viewModel::onTagChange,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { focusState ->
+                                    if (focusState.isFocused) {
+                                        tagFocused = true
+                                    } else if (tagFocused) {
+                                        tagFocused = false
+                                        viewModel.normalizeTagOnBlur()
+                                    }
+                                },
                             label = stringResource(R.string.git_release_tag_label),
                             placeholder = stringResource(R.string.git_release_tag_hint),
                             singleLine = true,
                             enabled = !state.publishing,
                             colors = dialogTextFieldColors(),
                             trailingIcon = {
-                                IconButton(onClick = { tagsExpanded = true }, enabled = !state.publishing) {
+                                IconButton(
+                                    onClick = {
+                                        tagsExpanded = true
+                                        viewModel.refreshTags()
+                                    },
+                                    enabled = !state.publishing
+                                ) {
                                     Icon(
                                         FeatherIcons.ChevronDown,
                                         contentDescription = stringResource(R.string.git_release_tag_label),
@@ -210,17 +232,39 @@ fun GitHubReleaseScreen(
                             }
                         )
                         DropdownMenu(expanded = tagsExpanded, onDismissRequest = { tagsExpanded = false }) {
-                            if (state.tags.isEmpty()) {
+                            if (displayTags.isEmpty()) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.git_release_tags_empty)) },
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (state.tagsLoading) R.string.git_release_tags_loading
+                                                else R.string.git_release_tags_empty
+                                            )
+                                        )
+                                    },
                                     onClick = { tagsExpanded = false }
                                 )
                             } else {
-                                state.tags.forEach { tag ->
+                                displayTags.forEach { tag ->
                                     DropdownMenuItem(
-                                        text = { Text(tag) },
+                                        text = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                                            ) {
+                                                if (tag in cloudTagSet) {
+                                                    Icon(
+                                                        FeatherIcons.Cloud,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Text(tag)
+                                            }
+                                        },
                                         onClick = {
-                                            viewModel.onTagChange(tag)
+                                            viewModel.onTagSelected(tag)
                                             tagsExpanded = false
                                         }
                                     )
@@ -235,7 +279,14 @@ fun GitHubReleaseScreen(
                             color = MaterialTheme.colorScheme.error
                         )
                     }
-                    if (isNewTagInput(state.tag, state.tags)) {
+                    val trimmedTag = state.tag.trim()
+                    if (trimmedTag.isNotEmpty() && localOnlyTags.any { it == trimmedTag }) {
+                        Text(
+                            text = stringResource(R.string.git_release_tag_local_create_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (isNewTagInput(state.tag, state.tags + state.localTags)) {
                         Text(
                             text = stringResource(R.string.git_release_tag_new_hint),
                             style = MaterialTheme.typography.bodySmall,

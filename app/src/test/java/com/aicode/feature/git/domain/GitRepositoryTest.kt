@@ -61,6 +61,24 @@ class GitRepositoryTest {
     }
 
     @Test
+    fun localTagNames_parsesLinesAndSkipsFailure() = runTest {
+        val repo = createRepo("v1.0.0\r\nv1.1.0\n\nv1.0.0\n")
+        assertEquals(listOf("v1.0.0", "v1.1.0"), repo.localTagNames())
+
+        val failed = createRepo("fatal: not a git repository")
+        assertTrue(failed.localTagNames().isEmpty())
+    }
+
+    @Test
+    fun localTagCommitHash_returnsCommitAndRejectsMissingOrInvalid() = runTest {
+        val sha = "a".repeat(40)
+        assertEquals(sha, createRepo("$sha\n").localTagCommitHash("v1.0.0"))
+        assertNull(createRepo("fatal: Needed a single revision\n").localTagCommitHash("missing"))
+        assertNull(createRepo("not-a-hash").localTagCommitHash("v1.0.0"))
+        assertNull(createRepo(sha).localTagCommitHash("  "))
+    }
+
+    @Test
     fun discoverRepos_remoteMode_doesNotScanLocalFileSystem() = runTest {
         val engine = mockk<CommandEngine>()
         val workspace = mockk<WorkspaceRepository>()

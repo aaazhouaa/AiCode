@@ -18,6 +18,7 @@ import com.aicode.feature.git.domain.GitHubRepoRef
 import com.aicode.feature.git.domain.model.ReleasePublishSource
 import com.aicode.feature.git.domain.model.ReleasePublishStage
 import com.aicode.feature.git.domain.model.UploadNameError
+import com.aicode.feature.git.domain.model.ensureReleaseTagVPrefix
 import com.aicode.feature.git.domain.model.hasDuplicateUploadNames
 import com.aicode.feature.git.domain.model.validateUploadName
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,6 +29,7 @@ import javax.inject.Inject
 import kotlin.math.ceil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,6 +76,8 @@ class GitHubReleaseViewModel @Inject constructor(
         val repoError: ReleaseRepoError? = null,
         val hasToken: Boolean = true,
         val tags: List<String> = emptyList(),
+        val localTags: List<String> = emptyList(),
+        val tagsLoading: Boolean = false,
         val tagsError: String? = null,
         val files: List<ReleaseFileItem> = emptyList(),
         val tag: String = "",
@@ -89,6 +93,11 @@ class GitHubReleaseViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    /** 当前 Tag 是否来自手动输入；手动输入在失焦或发布时补全 v 前缀。 */
+    private var tagManual: Boolean = false
+
+    private var tagsRefreshJob: Job? = null
 
     /** 打开弹层时加载；加载完成后重复调用不重置表单（例如配置变更重建组合）。 */
     fun load() {
@@ -154,7 +163,8 @@ class GitHubReleaseViewModel @Inject constructor(
                     selected = saved.selected
                 )
             }
-            val tagsResult = runCatching { repository.loadTags(repo) }
+            val localTags = runCatching { repository.loadLocalTags() }.getOrDefault(emptyList())
+            tagManual = draft?.tagManual ?: false
             _state.update {
                 it.copy(
                     loading = false,
@@ -164,8 +174,7 @@ class GitHubReleaseViewModel @Inject constructor(
                     tag = draft?.tag.orEmpty(),
                     title = draft?.title.orEmpty(),
                     body = draft?.body.orEmpty(),
-                    tags = tagsResult.getOrDefault(emptyList()),
-                    tagsError = tagsResult.exceptionOrNull()?.let(::errorMessage)
+                    localTags = localTags
                 )
             }
         }
@@ -187,6 +196,7 @@ class GitHubReleaseViewModel @Inject constructor(
                 tag = current.tag,
                 title = current.title,
                 body = current.body,
+                tagManual = tagManual,
                 files = current.files.map { item ->
                     ReleaseDraftFile(
                         id = item.id,
@@ -205,10 +215,51 @@ class GitHubReleaseViewModel @Inject constructor(
         )
     }
 
+    /** 刷新云端与本地 Tag 列表（不重置表单）；每次展开 Tag 下拉时调用，确保列表及时更新。 */
+    fun refreshTags() {
+        val current = _state.value
+        if (current.loading || current.publishing) return
+        val repo = current.repo ?: return
+        if (tagsRefreshJob?.isActive == true) return
+        _state.update { it.copy(tagsLoading = true, tagsError = null) }
+        tagsRefreshJob = viewModelScope.launch {
+            val cloudResult = runCatching { repository.loadTags(repo) }
+            val localTags = runCatching { repository.loadLocalTags() }.getOrElse { _state.value.localTags }
+            _state.update { state ->
+                state.copy(
+                    tags = cloudResult.getOrElse { state.tags },
+                    localTags = localTags,
+                    tagsLoading = false,
+                    tagsError = cloudResult.exceptionOrNull()?.let(::errorMessage)
+                )
+            }
+        }
+    }
+
     fun onTagChange(value: String) {
         if (_state.value.publishing) return
+        tagManual = true
         _state.update { it.copy(tag = value, errorText = null) }
         persistDraft()
+    }
+
+    /** 从下拉列表选择 Tag：保持原名，不自动补全 v 前缀。 */
+    fun onTagSelected(tag: String) {
+        if (_state.value.publishing) return
+        tagManual = false
+        _state.update { it.copy(tag = tag, errorText = null) }
+        persistDraft()
+    }
+
+    /** Tag 输入框失焦时，对手动填写的新 Tag 补全 v 前缀。 */
+    fun normalizeTagOnBlur() {
+        if (_state.value.publishing || !tagManual) return
+        val current = _state.value
+        val normalized = ensureReleaseTagVPrefix(current.tag)
+        if (normalized != current.tag) {
+            _state.update { it.copy(tag = normalized, errorText = null) }
+            persistDraft()
+        }
     }
 
     fun onTitleChange(value: String) {
@@ -304,7 +355,11 @@ class GitHubReleaseViewModel @Inject constructor(
         val snapshot = _state.value
         if (snapshot.publishing || snapshot.loading || snapshot.importingPicked) return
         val repo = snapshot.repo ?: return
-        val tag = snapshot.tag.trim()
+        val tag = if (tagManual) ensureReleaseTagVPrefix(snapshot.tag) else snapshot.tag.trim()
+        if (tag != snapshot.tag) {
+            _state.update { it.copy(tag = tag) }
+            persistDraft()
+        }
         val selected = snapshot.files.filter { it.selected }
         val validation = when {
             !snapshot.hasToken -> context.getString(R.string.git_release_error_no_token)
@@ -331,7 +386,7 @@ class GitHubReleaseViewModel @Inject constructor(
             return
         }
         _state.update {
-            it.copy(publishing = true, progressText = null, releaseUrl = null, errorText = null, success = null)
+            it.copy(tag = tag, publishing = true, progressText = null, releaseUrl = null, errorText = null, success = null)
         }
         viewModelScope.launch {
             var lastPercent = -1
@@ -387,6 +442,8 @@ class GitHubReleaseViewModel @Inject constructor(
         is ReleasePublishStage.PreparingFiles ->
             context.getString(R.string.git_release_stage_preparing, stage.uploadName, stage.index, stage.total)
         ReleasePublishStage.CheckingRelease -> context.getString(R.string.git_release_stage_checking)
+        is ReleasePublishStage.CreatingTag ->
+            context.getString(R.string.git_release_stage_creating_tag, stage.tag)
         is ReleasePublishStage.UpdatingRelease -> context.getString(R.string.git_release_stage_updating)
         is ReleasePublishStage.DeletingAssets ->
             context.getString(R.string.git_release_stage_deleting, stage.assetName, stage.index, stage.total)

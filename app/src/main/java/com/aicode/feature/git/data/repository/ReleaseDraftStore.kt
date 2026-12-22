@@ -23,7 +23,9 @@ data class ReleaseDraft(
     val tag: String,
     val title: String,
     val body: String,
-    val files: List<ReleaseDraftFile>
+    val files: List<ReleaseDraftFile>,
+    /** Tag 是否由手动输入（而非下拉选择），用于失焦/发布时补全 v 前缀。 */
+    val tagManual: Boolean = false
 )
 
 /**

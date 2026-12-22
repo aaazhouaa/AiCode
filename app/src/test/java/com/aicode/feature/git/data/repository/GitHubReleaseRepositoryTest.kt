@@ -35,8 +35,12 @@ class GitHubReleaseRepositoryTest {
     private fun file(name: String, size: Long, lastModified: Long = 0) =
         FileEntry(name, isDirectory = false, size = size, lastModified = lastModified)
 
+    private fun mockGit(): GitRepository = mockk<GitRepository>().apply {
+        coEvery { localTagCommitHash(any()) } returns null
+    }
+
     private fun createRepository(
-        git: GitRepository = mockk(),
+        git: GitRepository = mockGit(),
         fileAccess: FileAccessProvider = mockk(),
         api: GitHubApi = mockk(),
         tokenLookup: GitHubTokenLookup = mockk()
@@ -145,6 +149,120 @@ class GitHubReleaseRepositoryTest {
         val repository = createRepository(api = api)
 
         assertEquals(listOf("v1.0.0", "v1.1.0"), repository.loadTags(repo))
+    }
+
+    @Test
+    fun publish_localTagMissingOnRemote_createsRemoteTagBeforeRelease() = runTest {
+        val api = mockk<GitHubApi>()
+        val tokenLookup = mockk<GitHubTokenLookup>()
+        coEvery { tokenLookup.tokenFor("github.com") } returns "token"
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/tags/v1.2.0")
+        } throws GitHubApiException(404, "Not Found")
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/git/ref/tags/v1.2.0")
+        } throws GitHubApiException(404, "Not Found")
+        val refBody = slot<String>()
+        coEvery {
+            api.postJson("https://api.github.com/repos/owner/repo/git/refs", capture(refBody))
+        } returns """{"ref":"refs/tags/v1.2.0"}"""
+        val releaseBody = slot<String>()
+        coEvery {
+            api.postJson("https://api.github.com/repos/owner/repo/releases", capture(releaseBody))
+        } returns """{"id":42,"html_url":"https://github.com/owner/repo/releases/tag/v1.2.0"}"""
+        coEvery { api.postFile(any(), any(), any(), any()) } returns "{}"
+        val sha = "0123456789abcdef0123456789abcdef01234567"
+        val git = mockk<GitRepository>()
+        coEvery { git.localTagCommitHash("v1.2.0") } returns sha
+        val temp = Files.createTempFile("release", ".apk").toFile().apply { writeBytes(ByteArray(8)) }
+        val repository = createRepository(git = git, api = api, tokenLookup = tokenLookup)
+        val stages = mutableListOf<ReleasePublishStage>()
+
+        repository.publish(
+            repo = repo,
+            tag = "v1.2.0",
+            title = "",
+            body = "",
+            sources = listOf(ReleasePublishSource.Picked(temp, "new.apk")),
+            onReleaseReady = { _, _ -> },
+            onStage = { stages += it }
+        )
+
+        assertTrue(refBody.captured.contains("\"ref\":\"refs/tags/v1.2.0\""))
+        assertTrue(refBody.captured.contains("\"sha\":\"$sha\""))
+        assertTrue(releaseBody.captured.contains("\"tag_name\":\"v1.2.0\""))
+        assertTrue(stages.any { it == ReleasePublishStage.CreatingTag("v1.2.0") })
+        temp.delete()
+    }
+
+    @Test
+    fun publish_localTagAlreadyOnRemote_doesNotCreateRemoteTag() = runTest {
+        val api = mockk<GitHubApi>()
+        val tokenLookup = mockk<GitHubTokenLookup>()
+        coEvery { tokenLookup.tokenFor("github.com") } returns "token"
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/tags/v1.2.0")
+        } throws GitHubApiException(404, "Not Found")
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/git/ref/tags/v1.2.0")
+        } returns """{"ref":"refs/tags/v1.2.0"}"""
+        coEvery {
+            api.postJson("https://api.github.com/repos/owner/repo/releases", any())
+        } returns """{"id":42,"html_url":"https://github.com/owner/repo/releases/tag/v1.2.0"}"""
+        coEvery { api.postFile(any(), any(), any(), any()) } returns "{}"
+        val git = mockk<GitRepository>()
+        coEvery { git.localTagCommitHash("v1.2.0") } returns "0123456789abcdef0123456789abcdef01234567"
+        val temp = Files.createTempFile("release", ".apk").toFile().apply { writeBytes(ByteArray(8)) }
+        val repository = createRepository(git = git, api = api, tokenLookup = tokenLookup)
+
+        repository.publish(
+            repo = repo,
+            tag = "v1.2.0",
+            title = "",
+            body = "",
+            sources = listOf(ReleasePublishSource.Picked(temp, "new.apk")),
+            onReleaseReady = { _, _ -> },
+            onStage = {}
+        )
+
+        coVerify(exactly = 0) {
+            api.postJson("https://api.github.com/repos/owner/repo/git/refs", any())
+        }
+        temp.delete()
+    }
+
+    @Test
+    fun publish_newTagWithoutLocalTag_skipsRemoteTagCheck() = runTest {
+        val api = mockk<GitHubApi>()
+        val tokenLookup = mockk<GitHubTokenLookup>()
+        coEvery { tokenLookup.tokenFor("github.com") } returns "token"
+        coEvery {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/releases/tags/v9.9.9")
+        } throws GitHubApiException(404, "Not Found")
+        coEvery {
+            api.postJson("https://api.github.com/repos/owner/repo/releases", any())
+        } returns """{"id":42,"html_url":"https://github.com/owner/repo/releases/tag/v9.9.9"}"""
+        coEvery { api.postFile(any(), any(), any(), any()) } returns "{}"
+        val temp = Files.createTempFile("release", ".apk").toFile().apply { writeBytes(ByteArray(8)) }
+        val repository = createRepository(api = api, tokenLookup = tokenLookup)
+
+        repository.publish(
+            repo = repo,
+            tag = "v9.9.9",
+            title = "",
+            body = "",
+            sources = listOf(ReleasePublishSource.Picked(temp, "new.apk")),
+            onReleaseReady = { _, _ -> },
+            onStage = {}
+        )
+
+        coVerify(exactly = 0) {
+            api.getJsonDetailed("https://api.github.com/repos/owner/repo/git/ref/tags/v9.9.9")
+        }
+        coVerify(exactly = 0) {
+            api.postJson("https://api.github.com/repos/owner/repo/git/refs", any())
+        }
+        temp.delete()
     }
 
     @Test

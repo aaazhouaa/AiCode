@@ -52,6 +52,8 @@ class GitRepository @Inject constructor(
 
         /** diff 允许读取的单侧文件字节上限：超过则不拉内容，直接降级为「文件过大」。 */
         const val MAX_DIFF_FILE_BYTES = 2L * 1024 * 1024
+
+        val COMMIT_HASH_REGEX = Regex("[0-9a-fA-F]{40,64}")
     }
     /**
      * 执行一条 `git` 子命令，返回合并后的 stdout+stderr 文本。仅用于只读命令（status/branches/log/remote 等）：
@@ -656,6 +658,27 @@ class GitRepository @Inject constructor(
 
     /** 本地标签列表，按创建时间倒序（最新在前）。 */
     suspend fun listTags(): List<GitTag> = loadAllRefs().tags
+
+    /** 本地标签名列表（`git tag -l`）；失败返回空列表。 */
+    suspend fun localTagNames(): List<String> {
+        val raw = runCatching { git("tag", "-l") }.getOrDefault("")
+        if (raw.isBlank() || raw.startsWith("fatal:")) return emptyList()
+        return raw.lineSequence()
+            .map { it.removeSuffix("\r").trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
+    }
+
+    /** 本地标签指向的提交哈希（注解标签解引用到提交）；本地不存在该标签时返回 null。 */
+    suspend fun localTagCommitHash(name: String): String? {
+        if (name.isBlank()) return null
+        val raw = runCatching {
+            git("rev-parse", "--verify", "--quiet", "refs/tags/$name^{commit}")
+        }.getOrDefault("")
+        val hash = raw.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+        return hash.takeIf { COMMIT_HASH_REGEX.matches(it) }
+    }
 
     /**
      * 创建新分支。name 为新分支名；startPoint 为基准分支名（null/空 → 从当前 HEAD）；
