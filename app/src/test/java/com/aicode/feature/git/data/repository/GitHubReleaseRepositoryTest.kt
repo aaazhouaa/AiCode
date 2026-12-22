@@ -52,6 +52,9 @@ class GitHubReleaseRepositoryTest {
             "~/workspace" to listOf(
                 dir("app"), dir("terminal-emulator"), dir("docs-site"), dir(".git"), dir("build")
             ),
+            "~/workspace/app" to listOf(dir("build"), file("build.gradle.kts", 1)),
+            "~/workspace/terminal-emulator" to listOf(dir("build"), file("build.gradle.kts", 1)),
+            "~/workspace/docs-site" to listOf(dir("build")),
             "~/workspace/app/build/outputs" to listOf(dir("apk"), dir("bundle")),
             "~/workspace/app/build/outputs/apk" to listOf(dir("armsolo")),
             "~/workspace/app/build/outputs/apk/armsolo" to listOf(dir("release")),
@@ -100,6 +103,66 @@ class GitHubReleaseRepositoryTest {
         )
         assertEquals(123L, files.first { it.name == "app-armsolo-release.apk" }.size)
         assertEquals(1700000000000L, files.first { it.name == "app-armsolo-release.apk" }.lastModified)
+    }
+
+    @Test
+    fun listReleaseBuildFiles_scansNestedGradleModules() = runTest {
+        val tree = mapOf(
+            "~/workspace" to listOf(
+                dir("android"), dir("feature"), dir("docs"),
+                file("settings.gradle.kts", 10)
+            ),
+            "~/workspace/android" to listOf(
+                dir("app"), dir("build"), dir("gradle"),
+                file("settings.gradle.kts", 10), file("build.gradle.kts", 10)
+            ),
+            "~/workspace/android/app" to listOf(
+                dir("build"), dir("src"), file("build.gradle.kts", 10)
+            ),
+            "~/workspace/android/app/build/outputs" to listOf(dir("apk")),
+            "~/workspace/android/app/build/outputs/apk" to listOf(dir("release")),
+            "~/workspace/android/app/build/outputs/apk/release" to listOf(
+                file("nxnative-release.apk", 99, lastModified = 1700000000000L),
+                file("output-metadata.json", 45)
+            ),
+            "~/workspace/android/gradle" to listOf(file("wrapper.properties", 5)),
+            "~/workspace/feature" to listOf(dir("home")),
+            "~/workspace/feature/home" to listOf(dir("build"), file("build.gradle.kts", 10)),
+            "~/workspace/feature/home/build/outputs" to listOf(dir("bundle")),
+            "~/workspace/feature/home/build/outputs/bundle" to listOf(dir("homeRelease")),
+            "~/workspace/feature/home/build/outputs/bundle/homeRelease" to listOf(
+                file("home-release.aab", 12)
+            ),
+            "~/workspace/docs" to listOf(dir("sub")),
+            "~/workspace/docs/sub" to listOf(dir("build")),
+            "~/workspace/docs/sub/build/outputs" to listOf(dir("apk")),
+            "~/workspace/docs/sub/build/outputs/apk" to listOf(dir("release")),
+            "~/workspace/docs/sub/build/outputs/apk/release" to listOf(file("ignored.apk", 1))
+        )
+        val fileAccess = mockk<FileAccessProvider>()
+        every { fileAccess.listFiles(any()) } answers {
+            val path = firstArg<String>()
+            tree[path] ?: throw FileNotFoundException(path)
+        }
+        every { fileAccess.isDirectory(any()) } answers {
+            val path = firstArg<String>()
+            tree.containsKey(path)
+        }
+        val files = createRepository(fileAccess = fileAccess).listReleaseBuildFiles("~/workspace")
+
+        assertEquals(
+            listOf(
+                "android/app/build/outputs/apk/release" to "nxnative-release.apk",
+                "android/app/build/outputs/apk/release" to "output-metadata.json",
+                "feature/home/build/outputs/bundle/homeRelease" to "home-release.aab"
+            ),
+            files.map { it.sourceDir to it.name }
+        )
+        assertEquals(
+            "~/workspace/android/app/build/outputs/apk/release/nxnative-release.apk",
+            files.first { it.name == "nxnative-release.apk" }.containerPath
+        )
+        assertEquals(1700000000000L, files.first { it.name == "nxnative-release.apk" }.lastModified)
     }
 
     @Test
