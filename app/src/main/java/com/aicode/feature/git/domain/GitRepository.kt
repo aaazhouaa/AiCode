@@ -330,6 +330,19 @@ class GitRepository @Inject constructor(
         result
     }
 
+    /**
+     * 当前历史中出现过的全部提交者，按最近提交顺序去重。
+     * 只输出作者名，不读 diff，供提交者筛选弹层列出完整作者清单。
+     */
+    suspend fun authors(): List<String> {
+        val raw = git("log", "--pretty=format:%an")
+        if (raw.isBlank() || raw.startsWith("fatal:")) return emptyList()
+        return raw.split('\n')
+            .map { it.removeSuffix("\r") }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
     /** 最近 [limit] 条提交。 */
     suspend fun log(limit: Int = 50): List<GitCommit> {
         val raw = git("log", "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s", "-n", limit.toString())
@@ -357,9 +370,10 @@ class GitRepository @Inject constructor(
      */
     suspend fun graph(
         limit: Int = GRAPH_PAGE_SIZE,
-        refs: Map<String, List<GitGraphRef>> = emptyMap()
+        refs: Map<String, List<GitGraphRef>> = emptyMap(),
+        author: String? = null
     ): GitGraph =
-        graphAppend(emptyList(), refs, limit)
+        graphAppend(emptyList(), refs, limit, author)
 
     /**
      * 分页加载下一批提交并整体重算泳道布局。
@@ -375,10 +389,25 @@ class GitRepository @Inject constructor(
     suspend fun graphAppend(
         existingCommits: List<GraphCommit>,
         refs: Map<String, List<GitGraphRef>> = emptyMap(),
-        limit: Int = GRAPH_PAGE_SIZE
+        limit: Int = GRAPH_PAGE_SIZE,
+        author: String? = null
     ): GitGraph = withContext(Dispatchers.Default) {
         val skip = existingCommits.size
-        val logRaw = runCatching { git("log", "--topo-order", "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%P%x1f%b", "--skip", skip.toString(), "-n", limit.toString()) }
+        val logArgs = buildList {
+            add("log")
+            add("--topo-order")
+            add("--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%P%x1f%b")
+            if (author != null) {
+                // 锚定作者名开头 + 名字后的空格，避免 "Alice" 误匹配 "Bob Alice"；ERE 元字符需转义。
+                add("-E")
+                add("--author=^${escapeEre(author)} <")
+            }
+            add("--skip")
+            add(skip.toString())
+            add("-n")
+            add(limit.toString())
+        }
+        val logRaw = runCatching { git(*logArgs.toTypedArray()) }
             .getOrDefault("")
         if (logRaw.isBlank() || logRaw.startsWith("fatal:")) {
             return@withContext if (existingCommits.isEmpty()) GitGraph.EMPTY
@@ -889,6 +918,14 @@ class GitRepository @Inject constructor(
         if (refBlobSize(":$path") > MAX_DIFF_FILE_BYTES) throw GitOutputTooLargeException()
         val out = git("show", ":$path")
         return if (out.startsWith("fatal:") || out.startsWith("error:")) "" else out
+    }
+
+    /** 转义 POSIX ERE 元字符，使作者名作为 `git log --author` 的匹配模式时只按字面含义参与匹配。 */
+    private fun escapeEre(value: String): String = buildString(value.length) {
+        for (ch in value) {
+            if (ch in "\\.^$|?*+()[]{}") append('\\')
+            append(ch)
+        }
     }
 
     /**

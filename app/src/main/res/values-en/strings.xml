@@ -1551,6 +1551,7 @@
     <string name="git_toast_no_remote_pull">No remote repository configured, cannot pull</string>
     <string name="git_toast_no_remote_push">No remote repository configured, cannot push</string>
     <string name="git_toast_load_more_failed">Failed to load more: %1$s</string>
+    <string name="git_toast_load_author_commits_failed">Failed to load commits by author: %1$s</string>
     <string name="git_toast_action_success">%1$s successful</string>
     <string name="git_toast_action_failed">%1$s failed: %2$s</string>
     <string name="git_toast_checkout_success">Switched to %1$s</string>

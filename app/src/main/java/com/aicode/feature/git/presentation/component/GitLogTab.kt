@@ -115,6 +115,8 @@ internal fun LogTab(
     onCloseCommit: () -> Unit,
     onFileDiff: (String, String) -> Unit,
     onLoadMore: () -> Unit,
+    authors: List<String> = emptyList(),
+    authorGraphLoading: Boolean = false,
     authorFilter: String? = null,
     onAuthorFilterChange: (String?) -> Unit = {},
     onCreateBranchAtCommit: (String, String) -> Unit = { _, _ -> },
@@ -122,24 +124,23 @@ internal fun LogTab(
     onResetToCommit: (String, String) -> Unit = { _, _ -> }
 ) {
     val allCommits = graph.commits
-    if (allCommits.isEmpty()) {
+    if (allCommits.isEmpty() && authorFilter == null) {
         EmptyState(stringResource(R.string.git_no_commits))
         return
     }
 
     var searchQuery by remember { mutableStateOf("") }
-    // 提交者筛选：只列出已加载提交里出现过的作者；持久化的作者若不在其中（历史被改写等）则按「全部」处理。
-    val authors = remember(allCommits) { allCommits.map { it.author }.distinct() }
-    val activeAuthor = authorFilter?.takeIf { it in authors }
-    val filtering = searchQuery.isNotBlank() || activeAuthor != null
-    val filteredCommits = remember(allCommits, searchQuery, activeAuthor) {
+    // 提交者筛选已由 ViewModel 按作者从完整历史分页加载，这里只对当前作者的结果再做本地搜索过滤。
+    val activeAuthor = authorFilter
+    val searchFiltering = searchQuery.isNotBlank()
+    val graphFiltering = searchFiltering || activeAuthor != null
+    val filteredCommits = remember(allCommits, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        allCommits.filter {
-            (q.isEmpty() ||
-                it.message.lowercase().contains(q) ||
+        if (q.isEmpty()) allCommits
+        else allCommits.filter {
+            it.message.lowercase().contains(q) ||
                 it.author.lowercase().contains(q) ||
-                it.shortHash.lowercase().contains(q)) &&
-                (activeAuthor == null || it.author == activeAuthor)
+                it.shortHash.lowercase().contains(q)
         }
     }
     val commits = filteredCommits
@@ -153,7 +154,7 @@ internal fun LogTab(
     // 列多时等比压缩泳道，避免把提交信息挤出屏幕；隐藏模式不占宽。节点在泳道内自动居中，无需改绘制。
     val naturalLaneWidth = if (graph.maxLane == 0) 10.dp else 16.dp
     val naturalCanvasWidth = naturalLaneWidth * (graph.maxLane + 1) + Spacing.xs * 2
-    val graphVisible = !filtering && graphDisplayMode != GitGraphDisplayMode.HIDDEN
+    val graphVisible = !graphFiltering && graphDisplayMode != GitGraphDisplayMode.HIDDEN
     val canvasWidth = if (graphVisible) {
         minOf(naturalCanvasWidth, COMPACT_GRAPH_MAX_WIDTH)
     } else {
@@ -175,7 +176,7 @@ internal fun LogTab(
         }
     }
     LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore && graph.hasMore && !graphLoadingMore && !filtering) onLoadMore()
+        if (shouldLoadMore && graph.hasMore && !graphLoadingMore && !searchFiltering) onLoadMore()
     }
     val cardColor = MaterialTheme.semanticColors.cardSurface
     Column(modifier = Modifier.fillMaxSize()) {
@@ -217,76 +218,101 @@ internal fun LogTab(
             )
         }
         SectionHeader(stringResource(R.string.git_commit_count, commits.size))
-        // 滚动容器占满整屏（与状态/分支页一致）：白色卡片是滚动内容的一部分——
-        // 内容少时卡片收缩在顶部；滚动时整卡可滚过 tab 被渐变蒙版渐隐，
-        // 滚到底卡片底部停在 tab 上方（底部 70dp 留白）。
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = Spacing.lg),
-            state = listState,
-            contentPadding = PaddingValues(bottom = 70.dp)
-        ) {
-            itemsIndexed(commits, key = { _, c -> c.hash }) { index, c ->
-                val shape = when {
-                    index == 0 && commits.size == 1 && (!graph.hasMore || filtering) -> RoundedCornerShape(Radius.lg)
-                    index == 0 -> RoundedCornerShape(topStart = Radius.lg, topEnd = Radius.lg)
-                    index == commits.lastIndex && (!graph.hasMore || filtering) -> RoundedCornerShape(bottomStart = Radius.lg, bottomEnd = Radius.lg)
-                    else -> RectangleShape
-                }
-                Surface(
-                    color = cardColor,
-                    shape = shape,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val origIndex = allCommits.indexOfFirst { it.hash == c.hash }
-                    GraphCommitRow(
-                        commit = c,
-                        lane = graph.lanes[c.hash] ?: 0,
-                        edges = if (!filtering) edgesByCommit[origIndex].orEmpty() else emptyList(),
-                        activeTopLanes = if (!filtering) graph.activeTopLanes[c.hash].orEmpty() else emptyList(),
-                        activeBottomLanes = if (!filtering) graph.activeBottomLanes[c.hash].orEmpty() else emptyList(),
-                        laneColors = laneColors,
-                        canvasWidth = canvasWidth,
-                        laneWidth = laneWidth,
-                        rowHeight = rowHeight,
-                        refs = graph.refs[c.hash].orEmpty(),
-                        isTopTerminal = origIndex == 0,
-                        loading = loadingCommit == c.hash,
-                        onOpen = { onOpenCommit(c.hash) }
-                    )
-                }
+        when {
+            authorGraphLoading -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
             }
-
-            if (!filtering) {
-                item(key = "footer") {
-                    Surface(
-                        color = cardColor,
-                        shape = RoundedCornerShape(bottomStart = Radius.lg, bottomEnd = Radius.lg),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = Spacing.md),
-                            contentAlignment = Alignment.Center
+            commits.isEmpty() -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    stringResource(R.string.git_no_commits),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            else -> {
+                LaunchedEffect(activeAuthor) { listState.scrollToItem(0) }
+                // 滚动容器占满整屏（与状态/分支页一致）：白色卡片是滚动内容的一部分——
+                // 内容少时卡片收缩在顶部；滚动时整卡可滚过 tab 被渐变蒙版渐隐，
+                // 滚到底卡片底部停在 tab 上方（底部 70dp 留白）。
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = Spacing.lg),
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = 70.dp)
+                ) {
+                    itemsIndexed(commits, key = { _, c -> c.hash }) { index, c ->
+                        val shape = when {
+                            index == 0 && commits.size == 1 && (!graph.hasMore || searchFiltering) -> RoundedCornerShape(Radius.lg)
+                            index == 0 -> RoundedCornerShape(topStart = Radius.lg, topEnd = Radius.lg)
+                            index == commits.lastIndex && (!graph.hasMore || searchFiltering) -> RoundedCornerShape(bottomStart = Radius.lg, bottomEnd = Radius.lg)
+                            else -> RectangleShape
+                        }
+                        Surface(
+                            color = cardColor,
+                            shape = shape,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            if (graph.hasMore) {
-                                if (graphLoadingMore) {
-                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Text(
-                                        stringResource(R.string.git_load_more_commits),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                            val origIndex = allCommits.indexOfFirst { it.hash == c.hash }
+                            GraphCommitRow(
+                                commit = c,
+                                lane = graph.lanes[c.hash] ?: 0,
+                                edges = if (!graphFiltering) edgesByCommit[origIndex].orEmpty() else emptyList(),
+                                activeTopLanes = if (!graphFiltering) graph.activeTopLanes[c.hash].orEmpty() else emptyList(),
+                                activeBottomLanes = if (!graphFiltering) graph.activeBottomLanes[c.hash].orEmpty() else emptyList(),
+                                laneColors = laneColors,
+                                canvasWidth = canvasWidth,
+                                laneWidth = laneWidth,
+                                rowHeight = rowHeight,
+                                refs = graph.refs[c.hash].orEmpty(),
+                                isTopTerminal = origIndex == 0,
+                                loading = loadingCommit == c.hash,
+                                onOpen = { onOpenCommit(c.hash) }
+                            )
+                        }
+                    }
+
+                    if (!searchFiltering) {
+                        item(key = "footer") {
+                            Surface(
+                                color = cardColor,
+                                shape = RoundedCornerShape(bottomStart = Radius.lg, bottomEnd = Radius.lg),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = Spacing.md),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (graph.hasMore) {
+                                        if (graphLoadingMore) {
+                                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Text(
+                                                stringResource(R.string.git_load_more_commits),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            stringResource(R.string.git_no_more_commits),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
-                            } else {
-                                Text(
-                                    stringResource(R.string.git_no_more_commits),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }

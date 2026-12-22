@@ -576,6 +576,50 @@ class GitRepositoryTest {
         assertEquals(1, graph.maxLane)
     }
 
+    // ── authors()：全量作者清单 ───────────────────────────────────
+
+    @Test
+    fun authors_parsesDistinctInRecentOrder() = runTest {
+        val repo = createRepo("Alice\nBob\nAlice\n\nCarol\n")
+        assertEquals(listOf("Alice", "Bob", "Carol"), repo.authors())
+    }
+
+    @Test
+    fun authors_blankOrFatal_returnsEmpty() = runTest {
+        assertTrue(createRepo("").authors().isEmpty())
+        assertTrue(createRepo("fatal: not a git repository").authors().isEmpty())
+    }
+
+    @Test
+    fun graphAppend_authorFilter_anchorsAndEscapesAuthorName() = runTest {
+        val engine = mockk<CommandEngine>()
+        val workspace = mockk<WorkspaceRepository>()
+        val command = slot<String>()
+        every { workspace.currentPath() } returns workPath
+        coEvery { engine.runCommandSyncUnbounded(capture(command), any(), any()) } returns CommandResult("", 0)
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        repo.graphAppend(emptyList(), emptyMap(), limit = 100, author = "A+lice (x)")
+
+        val cmd = command.captured
+        assertTrue(cmd.contains("-E"))
+        assertTrue(cmd.contains("--author=^A\\+lice \\(x\\) <"))
+    }
+
+    @Test
+    fun graphAppend_withoutAuthor_doesNotAddAuthorFilter() = runTest {
+        val engine = mockk<CommandEngine>()
+        val workspace = mockk<WorkspaceRepository>()
+        val command = slot<String>()
+        every { workspace.currentPath() } returns workPath
+        coEvery { engine.runCommandSyncUnbounded(capture(command), any(), any()) } returns CommandResult("", 0)
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        repo.graphAppend(emptyList(), emptyMap(), limit = 100)
+
+        assertFalse(command.captured.contains("--author="))
+    }
+
     // ── commit()：消息 shell 转义与失败路径 ───────────────────────
 
     @Test

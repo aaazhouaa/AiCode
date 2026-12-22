@@ -35,6 +35,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -117,6 +118,12 @@ class GitViewModel @Inject constructor(
         val graphDisplayMode: GitGraphDisplayMode = GitGraphDisplayMode.COMPACT,
         /** 提交列表按提交者过滤；null 表示显示全部提交者。 */
         val commitAuthorFilter: String? = null,
+        /** 提交历史中出现过的全部提交者（按最近提交去重），供筛选弹层列出。 */
+        val commitAuthors: List<String> = emptyList(),
+        /** 当前提交者筛选对应的提交图（按该作者从完整历史分页加载）；未筛选时为 null。 */
+        val authorGraph: GitGraph? = null,
+        /** 正在加载提交者筛选的首批提交。 */
+        val authorGraphLoading: Boolean = false,
         /** 全量分支/标签是否已加载（进入页面即后台拉取，不阻塞首屏；切 BRANCHES tab 时未完成则继续等）。 */
         val branchesLoaded: Boolean = false,
         /** 正在加载全量分支/标签。 */
@@ -144,6 +151,9 @@ class GitViewModel @Inject constructor(
     private val _state = MutableStateFlow(GitUiState())
     val state: StateFlow<GitUiState> = _state.asStateFlow()
 
+    /** 提交者筛选图当前正在执行的加载任务（切换筛选/刷新时取消旧任务，避免过期结果覆盖）。 */
+    private var authorGraphJob: Job? = null
+
     init {
         viewModelScope.launch {
             graphDisplayRepository.modeFlow.collect { mode ->
@@ -151,17 +161,25 @@ class GitViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            logPreferences.authorFilter.collect { author ->
-                _state.update { it.copy(commitAuthorFilter = author) }
+            val saved = logPreferences.authorFilter.first()
+            _state.update { state ->
+                if (state.commitAuthorFilter == null) state.copy(commitAuthorFilter = saved) else state
             }
+            refresh()
         }
-        refresh()
     }
 
-    /** 切换提交者筛选并持久化。 */
+    /** 切换提交者筛选并持久化；非空时从完整历史重新加载该作者的提交。 */
     fun setCommitAuthorFilter(author: String?) {
         _state.update { it.copy(commitAuthorFilter = author) }
         viewModelScope.launch { logPreferences.setAuthorFilter(author) }
+        if (author == null) {
+            authorGraphJob?.cancel()
+            authorGraphJob = null
+            _state.update { it.copy(authorGraph = null, authorGraphLoading = false, graphLoadingMore = false) }
+        } else {
+            loadAuthorGraph(author)
+        }
     }
 
     /** 切换提交拓扑图显示方式并持久化。 */
@@ -228,7 +246,10 @@ class GitViewModel @Inject constructor(
                 val current = _state.value
                 val graph = GitGraphBuilder.buildGraph(current.graph.commits, allRefs.refsByCommit, current.graph.hasMore)
                 _state.update {
-                    it.copy(branches = allRefs.branches, tags = allRefs.tags, graph = graph, branchesLoading = false, branchesLoaded = true)
+                    val authorGraph = it.authorGraph?.let { ag ->
+                        GitGraphBuilder.buildGraph(ag.commits, allRefs.refsByCommit, ag.hasMore)
+                    }
+                    it.copy(branches = allRefs.branches, tags = allRefs.tags, graph = graph, authorGraph = authorGraph, branchesLoading = false, branchesLoaded = true)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -250,6 +271,59 @@ class GitViewModel @Inject constructor(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "刷新分支列表失败", e)
+            }
+        }
+    }
+
+    /** 加载提交历史中的全部提交者，供筛选弹层列出；若已选提交者已不在历史中则清除筛选。 */
+    private fun loadAuthors() {
+        viewModelScope.launch {
+            val authors = runCatching { repository.authors() }.getOrElse { e ->
+                if (e is CancellationException) throw e
+                FileLogger.e(TAG, "加载提交者列表失败", e)
+                return@launch
+            }
+            val stale = _state.value.commitAuthorFilter?.takeIf { authors.isNotEmpty() && it !in authors }
+            _state.update { it.copy(commitAuthors = authors) }
+            if (stale != null) {
+                authorGraphJob?.cancel()
+                authorGraphJob = null
+                _state.update { it.copy(commitAuthorFilter = null, authorGraph = null, authorGraphLoading = false, graphLoadingMore = false) }
+                logPreferences.setAuthorFilter(null)
+            }
+        }
+    }
+
+    /** 若已选提交者，重新加载其筛选列表（刷新 / 写操作 / 切分支后保持筛选结果最新）。 */
+    private fun loadAuthorGraphIfNeeded() {
+        _state.value.commitAuthorFilter?.let(::loadAuthorGraph)
+    }
+
+    /**
+     * 按提交者从完整历史加载首批提交。切换筛选时取消上一次未完成的加载，
+     * 完成时校验筛选未变，避免过期结果覆盖当前筛选。
+     */
+    private fun loadAuthorGraph(author: String) {
+        authorGraphJob?.cancel()
+        _state.update { it.copy(authorGraph = null, authorGraphLoading = true, graphLoadingMore = false) }
+        val refs = _state.value.graph.refs
+        authorGraphJob = viewModelScope.launch {
+            try {
+                val graph = repository.graphAppend(emptyList(), refs, author = author)
+                _state.update { current ->
+                    if (current.commitAuthorFilter != author) current
+                    else current.copy(authorGraph = graph, authorGraphLoading = false)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                FileLogger.e(TAG, "加载提交者提交失败: $author", e)
+                _state.update { current ->
+                    if (current.commitAuthorFilter != author) current
+                    else current.copy(
+                        authorGraphLoading = false,
+                        toast = context.getString(R.string.git_toast_load_author_commits_failed, e.message)
+                    )
+                }
             }
         }
     }
@@ -283,6 +357,8 @@ class GitViewModel @Inject constructor(
                 }
                 // 页面已打开：后台拉取全量分支/标签，用户切到 BRANCHES tab 时无需再等。
                 loadBranches()
+                loadAuthors()
+                loadAuthorGraphIfNeeded()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "刷新失败", e)
@@ -317,6 +393,7 @@ class GitViewModel @Inject constructor(
                     val commits = snap.graph.toGitCommits()
                     _state.update { it.copy(busy = false, status = snap.status, commits = commits, graph = snap.graph, hasRemote = snap.hasRemote, untrackedDirFiles = snap.untrackedDirFiles, notARepo = false, toast = msg) }
                     refreshBranchesIfLoaded()
+                    loadAuthorGraphIfNeeded()
                     onComplete?.invoke()
                 } else {
                     _state.update { it.copy(busy = false, notARepo = true, toast = msg) }
@@ -510,17 +587,53 @@ class GitViewModel @Inject constructor(
      */
     fun loadMoreCommits() {
         val current = _state.value
-        if (current.graphLoadingMore || !current.graph.hasMore) return
+        if (current.graphLoadingMore) return
+        val author = current.commitAuthorFilter
+        if (author != null) {
+            val graph = current.authorGraph ?: return
+            if (!graph.hasMore) return
+            _state.update { it.copy(graphLoadingMore = true) }
+            authorGraphJob?.cancel()
+            authorGraphJob = viewModelScope.launch {
+                try {
+                    val next = repository.graphAppend(graph.commits, current.graph.refs, author = author)
+                    _state.update { s ->
+                        if (s.commitAuthorFilter != author) s
+                        else s.copy(authorGraph = next, graphLoadingMore = false)
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    FileLogger.e(TAG, "加载更多提交失败", e)
+                    _state.update { s ->
+                        if (s.commitAuthorFilter != author) s
+                        else s.copy(graphLoadingMore = false, toast = context.getString(R.string.git_toast_load_more_failed, e.message))
+                    }
+                }
+            }
+            return
+        }
+        if (!current.graph.hasMore) return
         _state.update { it.copy(graphLoadingMore = true) }
         viewModelScope.launch {
             try {
                 val graph = repository.graphAppend(current.graph.commits, current.graph.refs)
                 val commits = graph.toGitCommits()
-                _state.update { it.copy(graph = graph, commits = commits, graphLoadingMore = false) }
+                _state.update { s ->
+                    s.copy(
+                        graph = graph,
+                        commits = commits,
+                        graphLoadingMore = if (s.commitAuthorFilter == null) false else s.graphLoadingMore
+                    )
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "加载更多提交失败", e)
-                _state.update { it.copy(graphLoadingMore = false, toast = context.getString(R.string.git_toast_load_more_failed, e.message)) }
+                _state.update { s ->
+                    s.copy(
+                        graphLoadingMore = if (s.commitAuthorFilter == null) false else s.graphLoadingMore,
+                        toast = context.getString(R.string.git_toast_load_more_failed, e.message)
+                    )
+                }
             }
         }
     }
@@ -548,6 +661,8 @@ class GitViewModel @Inject constructor(
                     _state.update { it.copy(checkoutLoading = null, status = snap.status, commits = commits, graph = snap.graph, hasRemote = snap.hasRemote, notARepo = false, toast = msg) }
                     // 切换分支后分支列表可能变化，若已加载过则刷新。
                     refreshBranchesIfLoaded()
+                    loadAuthors()
+                    loadAuthorGraphIfNeeded()
                 } else {
                     _state.update { it.copy(checkoutLoading = null, notARepo = true, toast = msg) }
                 }

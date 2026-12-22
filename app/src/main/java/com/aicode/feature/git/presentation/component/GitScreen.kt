@@ -78,6 +78,7 @@ import com.aicode.core.ui.FloatingTabBar
 import com.aicode.core.ui.FloatingTabItem
 import com.aicode.core.ui.settingsPageBackground
 import com.aicode.feature.git.data.repository.GitGraphDisplayMode
+import com.aicode.feature.git.domain.model.GitGraph
 import com.aicode.feature.git.domain.model.GitStatus
 import com.aicode.feature.git.domain.model.GitTab
 import com.aicode.feature.git.presentation.GitViewModel
@@ -269,7 +270,11 @@ fun GitScreen(
                             onDeleteTag = viewModel::deleteTag
                         )
                         GitTab.LOG -> LogTab(
-                            graph = state.graph,
+                            graph = if (state.commitAuthorFilter != null) {
+                                state.authorGraph ?: GitGraph.EMPTY
+                            } else {
+                                state.graph
+                            },
                             graphDisplayMode = state.graphDisplayMode,
                             onChangeGraphDisplayMode = viewModel::setGraphDisplayMode,
                             commitFiles = state.commitFiles,
@@ -281,6 +286,8 @@ fun GitScreen(
                             onCloseCommit = viewModel::closeCommitDetail,
                             onFileDiff = viewModel::loadCommitFileDiff,
                             onLoadMore = viewModel::loadMoreCommits,
+                            authors = state.commitAuthors,
+                            authorGraphLoading = state.authorGraphLoading,
                             authorFilter = state.commitAuthorFilter,
                             onAuthorFilterChange = viewModel::setCommitAuthorFilter,
                             onCreateBranchAtCommit = { name, hash -> viewModel.createBranch(name, hash, false) },
