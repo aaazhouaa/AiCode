@@ -105,34 +105,15 @@ class GitHubReleaseRepository @Inject constructor(
 
     /**
      * 扫描当前项目 release 构建产物目录并列出其中的普通文件（不递归，忽略子目录）：
-     * 根模块与一级子模块的 `build/outputs/apk/<flavor>/release`、`build/outputs/bundle/<flavor>Release`
-     * （AGP 实际 bundle 输出目录，如 `bundle/armsoloRelease`），兼容无 flavor 的
-     * `build/outputs/apk/release`、`build/outputs/bundle/release` 与 `<flavor>/release` 嵌套形式。
-     * 只扫描根模块与一级子模块，避免遍历整个 `build/`。
+     * 先找到 `app` 模块目录（如 `app`、`android/app`），再从该目录向下最多扫
+     * [MAX_RELEASE_SCAN_DEPTH] 层，收集含 `.apk` / `.aab` 的 `release`、`<flavor>Release`
+     * 输出目录中的文件，同时跳过隐藏目录与常见无关目录。
      */
     suspend fun listReleaseBuildFiles(repoRoot: String): List<ReleaseBuildFile> = withContext(Dispatchers.IO) {
         val root = repoRoot.trimEnd('/')
         val releaseDirs = LinkedHashSet<String>()
-        val moduleRoots = buildList {
-            add(root)
-            listDir(root)
-                .filter { it.isDirectory && !it.name.startsWith(".") && it.name != "build" && it.name != "node_modules" }
-                .forEach { add("$root/${it.name}") }
-        }
-        for (moduleRoot in moduleRoots) {
-            val outputs = "$moduleRoot/build/outputs"
-            val kinds = listDir(outputs).filter { it.isDirectory && it.name in RELEASE_OUTPUT_KINDS }
-            for (kind in kinds) {
-                val kindDir = "$outputs/${kind.name}"
-                for (entry in listDir(kindDir)) {
-                    if (!entry.isDirectory) continue
-                    val entryPath = "$kindDir/${entry.name}"
-                    when {
-                        entry.name == "release" || entry.name.endsWith("Release") -> releaseDirs += entryPath
-                        isDirectory("$entryPath/release") -> releaseDirs += "$entryPath/release"
-                    }
-                }
-            }
+        for (appDir in findAppDirs(root)) {
+            collectReleaseDirs(appDir, releaseDirs)
         }
         val files = mutableListOf<ReleaseBuildFile>()
         for (dir in releaseDirs) {
@@ -354,11 +335,58 @@ class GitHubReleaseRepository @Inject constructor(
         return assets
     }
 
+    /** 从仓库根逐层查找名为 `app` 的模块目录（最多 [MAX_APP_SEARCH_DEPTH] 层）。 */
+    private fun findAppDirs(root: String): List<String> {
+        var level = listOf(root)
+        repeat(MAX_APP_SEARCH_DEPTH) {
+            val found = mutableListOf<String>()
+            val next = mutableListOf<String>()
+            for (dir in level) {
+                for (entry in listDir(dir)) {
+                    if (!entry.isDirectory) continue
+                    when {
+                        entry.name == "app" -> found += "$dir/${entry.name}"
+                        entry.name.startsWith(".") || entry.name in APP_SEARCH_IGNORED_DIRS -> Unit
+                        else -> next += "$dir/${entry.name}"
+                    }
+                }
+            }
+            if (found.isNotEmpty()) return found
+            level = next
+        }
+        return emptyList()
+    }
+
+    /** 从 [appDir] 向下逐层查找 release 产物目录，最多 [MAX_RELEASE_SCAN_DEPTH] 层。 */
+    private fun collectReleaseDirs(appDir: String, releaseDirs: MutableSet<String>) {
+        val queue = ArrayDeque<Pair<String, Int>>()
+        queue += appDir to 0
+        while (queue.isNotEmpty()) {
+            val (dir, depth) = queue.removeFirst()
+            if (depth > 0 && isReleaseOutputDir(dir)) {
+                val entries = listDir(dir)
+                val hasArtifact = entries.any {
+                    !it.isDirectory && (it.name.endsWith(".apk", true) || it.name.endsWith(".aab", true))
+                }
+                if (hasArtifact) releaseDirs += dir
+                continue
+            }
+            if (depth >= MAX_RELEASE_SCAN_DEPTH) continue
+            for (entry in listDir(dir)) {
+                if (!entry.isDirectory) continue
+                if (entry.name.startsWith(".") || entry.name in RELEASE_SCAN_IGNORED_DIRS) continue
+                queue += "${dir}/${entry.name}" to depth + 1
+            }
+        }
+    }
+
+    private fun isReleaseOutputDir(path: String): Boolean {
+        val name = path.substringAfterLast('/')
+        return name == "release" || name.endsWith("Release")
+    }
+
     private fun listDir(path: String): List<FileEntry> =
         runCatching { fileAccess.listFiles(path) }.getOrDefault(emptyList())
-
-    private fun isDirectory(path: String): Boolean =
-        runCatching { fileAccess.isDirectory(path) }.getOrDefault(false)
 
     private fun pickedCacheDir(): File = File(context.cacheDir, PICKED_CACHE_DIR)
 
@@ -400,6 +428,12 @@ class GitHubReleaseRepository @Inject constructor(
         const val PICKED_CACHE_DIR = "release_picked"
         const val DEFAULT_PICKED_NAME = "file"
         const val ASSET_PAGE_SIZE = 100
-        val RELEASE_OUTPUT_KINDS = setOf("apk", "bundle")
+        const val MAX_APP_SEARCH_DEPTH = 3
+        const val MAX_RELEASE_SCAN_DEPTH = 10
+        val APP_SEARCH_IGNORED_DIRS = setOf("build", "node_modules", "src")
+        val RELEASE_SCAN_IGNORED_DIRS = setOf(
+            "node_modules", "src", "intermediates", "generated", "kspCaches", "kotlin",
+            "tmp", "reports", "test-results"
+        )
     }
 }

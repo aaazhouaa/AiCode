@@ -47,11 +47,13 @@ class GitHubReleaseRepositoryTest {
     ) = GitHubReleaseRepository(git, fileAccess, api, tokenLookup, mockk<Context>())
 
     @Test
-    fun listReleaseBuildFiles_scansRootAndFirstLevelModules() = runTest {
+    fun listReleaseBuildFiles_scansAppReleaseOutputs() = runTest {
         val tree = mapOf(
             "~/workspace" to listOf(
-                dir("app"), dir("terminal-emulator"), dir("docs-site"), dir(".git"), dir("build")
+                dir("app"), dir("android"), dir("docs-site"), dir(".git"), dir("build")
             ),
+            "~/workspace/app" to listOf(dir("build"), dir("src")),
+            "~/workspace/app/build" to listOf(dir("outputs"), dir("intermediates")),
             "~/workspace/app/build/outputs" to listOf(dir("apk"), dir("bundle")),
             "~/workspace/app/build/outputs/apk" to listOf(dir("armsolo")),
             "~/workspace/app/build/outputs/apk/armsolo" to listOf(dir("release")),
@@ -68,19 +70,12 @@ class GitHubReleaseRepositoryTest {
             "~/workspace/app/build/outputs/bundle/legacy/release" to listOf(
                 file("legacy-release.aab", 12)
             ),
-            "~/workspace/terminal-emulator/build/outputs" to listOf(dir("apk")),
-            "~/workspace/terminal-emulator/build/outputs/apk" to listOf(dir("release")),
-            "~/workspace/terminal-emulator/build/outputs/apk/release" to listOf(file("lib.aar", 7)),
-            "~/workspace/docs-site/build/outputs" to emptyList()
+            "~/workspace/terminal-emulator/build/outputs/apk/release" to listOf(file("app-debug.apk", 7))
         )
         val fileAccess = mockk<FileAccessProvider>()
         every { fileAccess.listFiles(any()) } answers {
             val path = firstArg<String>()
             tree[path] ?: throw FileNotFoundException(path)
-        }
-        every { fileAccess.isDirectory(any()) } answers {
-            val path = firstArg<String>()
-            tree.containsKey(path)
         }
         val files = createRepository(fileAccess = fileAccess).listReleaseBuildFiles("~/workspace")
 
@@ -89,8 +84,7 @@ class GitHubReleaseRepositoryTest {
                 "app/build/outputs/apk/armsolo/release" to "app-armsolo-release.apk",
                 "app/build/outputs/apk/armsolo/release" to "output-metadata.json",
                 "app/build/outputs/bundle/armsoloRelease" to "app-armsolo-release.aab",
-                "app/build/outputs/bundle/legacy/release" to "legacy-release.aab",
-                "terminal-emulator/build/outputs/apk/release" to "lib.aar"
+                "app/build/outputs/bundle/legacy/release" to "legacy-release.aab"
             ),
             files.map { it.sourceDir to it.name }
         )
@@ -100,6 +94,65 @@ class GitHubReleaseRepositoryTest {
         )
         assertEquals(123L, files.first { it.name == "app-armsolo-release.apk" }.size)
         assertEquals(1700000000000L, files.first { it.name == "app-armsolo-release.apk" }.lastModified)
+    }
+
+    @Test
+    fun listReleaseBuildFiles_scansNestedAppModule() = runTest {
+        val tree = mapOf(
+            "~/workspace" to listOf(dir("android"), dir("docs")),
+            "~/workspace/android" to listOf(dir("app"), dir("gradle")),
+            "~/workspace/android/app" to listOf(dir("build"), dir("src")),
+            "~/workspace/android/app/build" to listOf(dir("outputs")),
+            "~/workspace/android/app/build/outputs" to listOf(dir("apk")),
+            "~/workspace/android/app/build/outputs/apk" to listOf(dir("release")),
+            "~/workspace/android/app/build/outputs/apk/release" to listOf(
+                file("nxnative-release.apk", 99, lastModified = 1700000000000L),
+                file("output-metadata.json", 45)
+            )
+        )
+        val fileAccess = mockk<FileAccessProvider>()
+        every { fileAccess.listFiles(any()) } answers {
+            val path = firstArg<String>()
+            tree[path] ?: throw FileNotFoundException(path)
+        }
+        val files = createRepository(fileAccess = fileAccess).listReleaseBuildFiles("~/workspace")
+
+        assertEquals(
+            listOf(
+                "android/app/build/outputs/apk/release" to "nxnative-release.apk",
+                "android/app/build/outputs/apk/release" to "output-metadata.json"
+            ),
+            files.map { it.sourceDir to it.name }
+        )
+        assertEquals(
+            "~/workspace/android/app/build/outputs/apk/release/nxnative-release.apk",
+            files.first { it.name == "nxnative-release.apk" }.containerPath
+        )
+        assertEquals(1700000000000L, files.first { it.name == "nxnative-release.apk" }.lastModified)
+    }
+
+    @Test
+    fun listReleaseBuildFiles_stopsAfterTenLevelsFromApp() = runTest {
+        val tree = mutableMapOf<String, List<FileEntry>>(
+            "~/workspace" to listOf(dir("app"))
+        )
+        var dir = "~/workspace/app"
+        for (level in 1..10) {
+            val child = "$dir/d$level"
+            tree[dir] = listOf(dir("d$level"))
+            dir = child
+        }
+        tree[dir] = listOf(dir("release"))
+        tree["$dir/release"] = listOf(file("too-deep.apk", 1))
+        val fileAccess = mockk<FileAccessProvider>()
+        every { fileAccess.listFiles(any()) } answers {
+            val path = firstArg<String>()
+            tree[path] ?: throw FileNotFoundException(path)
+        }
+
+        val files = createRepository(fileAccess = fileAccess).listReleaseBuildFiles("~/workspace")
+
+        assertTrue(files.isEmpty())
     }
 
     @Test
