@@ -2,7 +2,7 @@ package com.aicode.feature.git.domain.model
 
 import java.io.File
 
-/** 默认目录扫描到的 release 构建产物文件。 */
+/** 默认目录扫描到的构建安装包文件。 */
 data class ReleaseBuildFile(
     /** 容器视角的完整路径（`~/workspace/...`）。 */
     val containerPath: String,

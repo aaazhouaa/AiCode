@@ -47,30 +47,42 @@ class GitHubReleaseRepositoryTest {
     ) = GitHubReleaseRepository(git, fileAccess, api, tokenLookup, mockk<Context>())
 
     @Test
-    fun listReleaseBuildFiles_scansAppReleaseOutputs() = runTest {
+    fun listReleaseBuildFiles_listsAllInstallersUnderOutputDirs() = runTest {
         val tree = mapOf(
             "~/workspace" to listOf(
-                dir("app"), dir("android"), dir("docs-site"), dir(".git"), dir("build")
+                dir("app"), dir("android"), dir("docs-site"), dir("desktop"), dir(".git"), dir("build")
             ),
             "~/workspace/app" to listOf(dir("build"), dir("src")),
             "~/workspace/app/build" to listOf(dir("outputs"), dir("intermediates")),
+            "~/workspace/app/build/intermediates" to listOf(dir("outputs")),
+            "~/workspace/app/build/intermediates/outputs" to listOf(file("ignored.apk", 1)),
             "~/workspace/app/build/outputs" to listOf(dir("apk"), dir("bundle")),
             "~/workspace/app/build/outputs/apk" to listOf(dir("armsolo")),
-            "~/workspace/app/build/outputs/apk/armsolo" to listOf(dir("release")),
+            "~/workspace/app/build/outputs/apk/armsolo" to listOf(dir("release"), dir("debug")),
             "~/workspace/app/build/outputs/apk/armsolo/release" to listOf(
                 file("output-metadata.json", 45),
                 file("app-armsolo-release.apk", 123, lastModified = 1700000000000L),
                 dir("baselineProfiles")
             ),
-            "~/workspace/app/build/outputs/bundle" to listOf(dir("armsoloRelease"), dir("legacy")),
+            "~/workspace/app/build/outputs/apk/armsolo/debug" to listOf(
+                file("app-armsolo-debug.apk", 100)
+            ),
+            "~/workspace/app/build/outputs/bundle" to listOf(dir("armsoloRelease")),
             "~/workspace/app/build/outputs/bundle/armsoloRelease" to listOf(
                 file("app-armsolo-release.aab", 456)
             ),
-            "~/workspace/app/build/outputs/bundle/legacy" to listOf(dir("release")),
-            "~/workspace/app/build/outputs/bundle/legacy/release" to listOf(
-                file("legacy-release.aab", 12)
+            "~/workspace/desktop" to listOf(dir("build")),
+            "~/workspace/desktop/build" to listOf(dir("outputs")),
+            "~/workspace/desktop/build/outputs" to listOf(dir("win"), dir("mac"), dir("linux")),
+            "~/workspace/desktop/build/outputs/win" to listOf(
+                file("Setup.exe", 10), file("app.msi", 11)
             ),
-            "~/workspace/terminal-emulator/build/outputs/apk/release" to listOf(file("app-debug.apk", 7))
+            "~/workspace/desktop/build/outputs/mac" to listOf(
+                file("App.dmg", 12), file("App.pkg", 13)
+            ),
+            "~/workspace/desktop/build/outputs/linux" to listOf(
+                file("App.AppImage", 16), file("app.deb", 14), file("app.rpm", 15)
+            )
         )
         val fileAccess = mockk<FileAccessProvider>()
         every { fileAccess.listFiles(any()) } answers {
@@ -81,10 +93,16 @@ class GitHubReleaseRepositoryTest {
 
         assertEquals(
             listOf(
+                "app/build/outputs/apk/armsolo/debug" to "app-armsolo-debug.apk",
                 "app/build/outputs/apk/armsolo/release" to "app-armsolo-release.apk",
-                "app/build/outputs/apk/armsolo/release" to "output-metadata.json",
                 "app/build/outputs/bundle/armsoloRelease" to "app-armsolo-release.aab",
-                "app/build/outputs/bundle/legacy/release" to "legacy-release.aab"
+                "desktop/build/outputs/linux" to "App.AppImage",
+                "desktop/build/outputs/linux" to "app.deb",
+                "desktop/build/outputs/linux" to "app.rpm",
+                "desktop/build/outputs/mac" to "App.dmg",
+                "desktop/build/outputs/mac" to "App.pkg",
+                "desktop/build/outputs/win" to "Setup.exe",
+                "desktop/build/outputs/win" to "app.msi"
             ),
             files.map { it.sourceDir to it.name }
         )
@@ -104,10 +122,13 @@ class GitHubReleaseRepositoryTest {
             "~/workspace/android/app" to listOf(dir("build"), dir("src")),
             "~/workspace/android/app/build" to listOf(dir("outputs")),
             "~/workspace/android/app/build/outputs" to listOf(dir("apk")),
-            "~/workspace/android/app/build/outputs/apk" to listOf(dir("release")),
+            "~/workspace/android/app/build/outputs/apk" to listOf(dir("release"), dir("debug")),
             "~/workspace/android/app/build/outputs/apk/release" to listOf(
                 file("nxnative-release.apk", 99, lastModified = 1700000000000L),
                 file("output-metadata.json", 45)
+            ),
+            "~/workspace/android/app/build/outputs/apk/debug" to listOf(
+                file("nxnative-debug.apk", 50)
             )
         )
         val fileAccess = mockk<FileAccessProvider>()
@@ -119,8 +140,8 @@ class GitHubReleaseRepositoryTest {
 
         assertEquals(
             listOf(
-                "android/app/build/outputs/apk/release" to "nxnative-release.apk",
-                "android/app/build/outputs/apk/release" to "output-metadata.json"
+                "android/app/build/outputs/apk/debug" to "nxnative-debug.apk",
+                "android/app/build/outputs/apk/release" to "nxnative-release.apk"
             ),
             files.map { it.sourceDir to it.name }
         )
@@ -132,18 +153,16 @@ class GitHubReleaseRepositoryTest {
     }
 
     @Test
-    fun listReleaseBuildFiles_stopsAfterTenLevelsFromApp() = runTest {
-        val tree = mutableMapOf<String, List<FileEntry>>(
-            "~/workspace" to listOf(dir("app"))
-        )
-        var dir = "~/workspace/app"
+    fun listReleaseBuildFiles_ignoresOutputBeyondTenLevels() = runTest {
+        val tree = mutableMapOf<String, List<FileEntry>>()
+        var dir = "~/workspace"
         for (level in 1..10) {
             val child = "$dir/d$level"
             tree[dir] = listOf(dir("d$level"))
             dir = child
         }
-        tree[dir] = listOf(dir("release"))
-        tree["$dir/release"] = listOf(file("too-deep.apk", 1))
+        tree[dir] = listOf(dir("outputs"))
+        tree["$dir/outputs"] = listOf(file("too-deep.apk", 1))
         val fileAccess = mockk<FileAccessProvider>()
         every { fileAccess.listFiles(any()) } answers {
             val path = firstArg<String>()

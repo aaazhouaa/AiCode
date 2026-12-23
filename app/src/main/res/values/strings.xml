@@ -1412,8 +1412,8 @@
     <string name="git_release_body_label">描述（支持 Markdown）</string>
     <string name="git_release_files_title">文件</string>
     <string name="git_release_pick_files">自选文件</string>
-    <string name="git_release_files_empty">未找到 release 构建输出目录中的文件（如 app/build/outputs/apk/&lt;flavor&gt;/release），可点击「自选文件」</string>
-    <string name="git_release_files_hint">默认列出 release 构建输出目录中的文件；勾选后才会发布，点击文件名右侧按钮可修改上传后的文件名。</string>
+    <string name="git_release_files_empty">未找到 output 目录中的安装包（如 app/build/outputs/apk/&lt;flavor&gt;/release），可点击「自选文件」</string>
+    <string name="git_release_files_hint">默认列出 output / outputs 目录中的安装包（含 debug 等构建类型）；勾选后才会发布，点击文件名右侧按钮可修改上传后的文件名。</string>
     <string name="git_release_file_rename">编辑上传文件名</string>
     <string name="git_release_picked_badge">自选</string>
     <string name="git_release_remove">移除</string>
