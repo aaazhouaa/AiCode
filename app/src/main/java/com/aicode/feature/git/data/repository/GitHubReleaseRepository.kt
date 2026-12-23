@@ -105,42 +105,33 @@ class GitHubReleaseRepository @Inject constructor(
 
     /**
      * 扫描当前项目 release 构建产物目录并列出其中的普通文件（不递归，忽略子目录）：
-     * 查找各模块的 `build/outputs/apk/<flavor>/release`、`build/outputs/bundle/<flavor>Release`
+     * 根模块与一级子模块的 `build/outputs/apk/<flavor>/release`、`build/outputs/bundle/<flavor>Release`
      * （AGP 实际 bundle 输出目录，如 `bundle/armsoloRelease`），兼容无 flavor 的
      * `build/outputs/apk/release`、`build/outputs/bundle/release` 与 `<flavor>/release` 嵌套形式。
-     * 扫描范围从仓库根开始：根与一级子目录总是检查；含 Gradle 构建文件的目录（及
-     * Gradle 根下的分组目录）继续向下，最多 [MAX_SCAN_DEPTH] 层；二级及以下只收集
-     * 含 Gradle 构建文件的模块，以兼容 `android/app` 这类嵌套模块，同时跳过隐藏目录、
-     * `build` 与 `node_modules`。
+     * 只扫描根模块与一级子模块，避免遍历整个 `build/`。
      */
     suspend fun listReleaseBuildFiles(repoRoot: String): List<ReleaseBuildFile> = withContext(Dispatchers.IO) {
         val root = repoRoot.trimEnd('/')
         val releaseDirs = LinkedHashSet<String>()
-        val visited = HashSet<String>()
-        val pending = ArrayDeque<ScanDir>()
-        pending += ScanDir(root, depth = 0, parentIsGradleRoot = false)
-        while (pending.isNotEmpty()) {
-            val current = pending.removeFirst()
-            if (!visited.add(current.path)) continue
-            val entries = listDir(current.path)
-            val names = entries.mapTo(HashSet()) { it.name }
-            val isGradleRoot = GRADLE_ROOT_FILES.any { it in names }
-            val isGradleProject = isGradleRoot || GRADLE_BUILD_FILES.any { it in names }
-            val collectHere = current.depth <= 1 || isGradleProject
-            if (collectHere && entries.any { it.isDirectory && it.name == "build" }) {
-                collectReleaseDirs(current.path, releaseDirs)
-            }
-            if (current.depth >= MAX_SCAN_DEPTH) continue
-            val descend = current.depth == 0 || current.parentIsGradleRoot || isGradleProject
-            if (!descend) continue
-            for (entry in entries) {
-                if (!entry.isDirectory) continue
-                if (entry.name.startsWith(".") || entry.name in IGNORED_SCAN_DIRS) continue
-                pending += ScanDir(
-                    path = "${current.path}/${entry.name}",
-                    depth = current.depth + 1,
-                    parentIsGradleRoot = isGradleRoot
-                )
+        val moduleRoots = buildList {
+            add(root)
+            listDir(root)
+                .filter { it.isDirectory && !it.name.startsWith(".") && it.name != "build" && it.name != "node_modules" }
+                .forEach { add("$root/${it.name}") }
+        }
+        for (moduleRoot in moduleRoots) {
+            val outputs = "$moduleRoot/build/outputs"
+            val kinds = listDir(outputs).filter { it.isDirectory && it.name in RELEASE_OUTPUT_KINDS }
+            for (kind in kinds) {
+                val kindDir = "$outputs/${kind.name}"
+                for (entry in listDir(kindDir)) {
+                    if (!entry.isDirectory) continue
+                    val entryPath = "$kindDir/${entry.name}"
+                    when {
+                        entry.name == "release" || entry.name.endsWith("Release") -> releaseDirs += entryPath
+                        isDirectory("$entryPath/release") -> releaseDirs += "$entryPath/release"
+                    }
+                }
             }
         }
         val files = mutableListOf<ReleaseBuildFile>()
@@ -363,28 +354,6 @@ class GitHubReleaseRepository @Inject constructor(
         return assets
     }
 
-    private fun collectReleaseDirs(moduleRoot: String, releaseDirs: MutableSet<String>) {
-        val outputs = "$moduleRoot/build/outputs"
-        val kinds = listDir(outputs).filter { it.isDirectory && it.name in RELEASE_OUTPUT_KINDS }
-        for (kind in kinds) {
-            val kindDir = "$outputs/${kind.name}"
-            for (entry in listDir(kindDir)) {
-                if (!entry.isDirectory) continue
-                val entryPath = "$kindDir/${entry.name}"
-                when {
-                    entry.name == "release" || entry.name.endsWith("Release") -> releaseDirs += entryPath
-                    isDirectory("$entryPath/release") -> releaseDirs += "$entryPath/release"
-                }
-            }
-        }
-    }
-
-    private data class ScanDir(
-        val path: String,
-        val depth: Int,
-        val parentIsGradleRoot: Boolean
-    )
-
     private fun listDir(path: String): List<FileEntry> =
         runCatching { fileAccess.listFiles(path) }.getOrDefault(emptyList())
 
@@ -432,9 +401,5 @@ class GitHubReleaseRepository @Inject constructor(
         const val DEFAULT_PICKED_NAME = "file"
         const val ASSET_PAGE_SIZE = 100
         val RELEASE_OUTPUT_KINDS = setOf("apk", "bundle")
-        val GRADLE_ROOT_FILES = setOf("settings.gradle", "settings.gradle.kts")
-        val GRADLE_BUILD_FILES = setOf("build.gradle", "build.gradle.kts")
-        val IGNORED_SCAN_DIRS = setOf("build", "node_modules")
-        const val MAX_SCAN_DEPTH = 5
     }
 }
