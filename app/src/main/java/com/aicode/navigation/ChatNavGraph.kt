@@ -30,7 +30,6 @@ import com.aicode.WorkbenchPaneKind
 import com.aicode.WorkspaceNavigation
 import com.aicode.WorkspaceNavigationStateHolder
 import com.aicode.isInstallableApkLink
-import com.aicode.core.ui.enterFade
 import com.aicode.core.util.ApkInstaller
 import com.aicode.core.ui.VerticalSplitHandle
 import com.aicode.feature.agent.domain.model.AgentAttachment
@@ -264,18 +263,13 @@ internal fun NavGraphBuilder.chatNavGraph(state: ChatNavGraphState) {
                 }
             } else {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // 聊天与编辑器之间切换：新出现的一侧短淡入，另一侧立即离开组合。
                     if (state.editorSurface.paneKind == WorkbenchPaneKind.EDITOR) {
-                        Box(modifier = Modifier.fillMaxSize().enterFade("home-editor")) {
-                            state.homeStateHolder.SaveableStateProvider("home-editor") {
-                                editorSurface()
-                            }
+                        state.homeStateHolder.SaveableStateProvider("home-editor") {
+                            editorSurface()
                         }
                     } else {
-                        Box(modifier = Modifier.fillMaxSize().enterFade("home-chat")) {
-                            state.homeStateHolder.SaveableStateProvider("home-chat") {
-                                chatSurface()
-                            }
+                        state.homeStateHolder.SaveableStateProvider("home-chat") {
+                            chatSurface()
                         }
                     }
                 }
