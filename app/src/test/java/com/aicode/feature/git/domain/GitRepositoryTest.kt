@@ -683,4 +683,138 @@ class GitRepositoryTest {
         assertTrue(e is GitCommandFailureException)
         assertEquals("git 退出码 1", e?.message)
     }
+
+    // ── 上游识别与对比 ─────────────────────────────────
+
+    @Test
+    fun remoteBranches_listsConfiguredRemotesOnlyAndSkipsSymbolicRefs() = runTest {
+        val engine = mockk<CommandEngine>()
+        val workspace = mockk<WorkspaceRepository>()
+        every { workspace.currentPath() } returns workPath
+        val commands = mutableListOf<String>()
+        coEvery { engine.runCommandSyncUnbounded(any(), any(), any()) } answers {
+            val command = invocation.args[0].toString()
+            commands.add(command)
+            when {
+                command == "git -c core.quotepath=false remote" -> CommandResult("origin\n", 0)
+                command.contains("for-each-ref") -> CommandResult(
+                    "refs/remotes/origin/HEAD\u001frefs/remotes/origin/main\n" +
+                        "refs/remotes/origin/main\u001f\n" +
+                        "refs/remotes/origin/feat\u001f\n" +
+                        "refs/remotes/upstream/main\u001f\n",
+                    0
+                )
+                else -> CommandResult("", 0)
+            }
+        }
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        assertEquals(listOf("origin/main", "origin/feat"), repo.remoteBranches())
+        val refCmd = commands.first { it.contains("for-each-ref") }
+        assertTrue(refCmd.contains("\u001f"))
+        assertFalse(refCmd.contains("%x1f"))
+    }
+
+    @Test
+    fun setUpstreamRef_rejectsOriginBranchAndBlankBranch() = runTest {
+        val repo = createRepo("")
+
+        val e = runCatching { repo.setUpstreamRef("origin/main") }.exceptionOrNull()
+        assertTrue(e is GitCommandFailureException)
+        assertEquals("remote branch is not available: origin/main", (e as GitCommandFailureException).output)
+
+        val blank = runCatching { repo.setUpstreamRef("upstream/") }.exceptionOrNull()
+        assertTrue(blank is GitCommandFailureException)
+        assertEquals("remote branch is not available: upstream/", (blank as GitCommandFailureException).output)
+    }
+
+    @Test
+    fun setUpstreamRef_savesChoice() = runTest {
+        val engine = mockk<CommandEngine>()
+        val workspace = mockk<WorkspaceRepository>()
+        every { workspace.currentPath() } returns workPath
+        val commands = mutableListOf<String>()
+        coEvery { engine.runCommandSyncUnbounded(any(), any(), any()) } answers {
+            val command = invocation.args[0].toString()
+            commands.add(command)
+            CommandResult("", 0)
+        }
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        assertEquals("upstream/main", repo.setUpstreamRef("upstream/main"))
+        assertTrue(commands.any { it.contains("config") && it.contains("aicode.upstreamRef") && it.contains("upstream/main") })
+    }
+
+    @Test
+    fun upstreamRef_defaultsToMainWithoutSelection() = runTest {
+        val engine = mockk<CommandEngine>()
+        val workspace = mockk<WorkspaceRepository>()
+        every { workspace.currentPath() } returns workPath
+        coEvery { engine.runCommandSyncUnbounded(any(), any(), any()) } answers {
+            val command = invocation.args[0].toString()
+            when {
+                command == "git -c core.quotepath=false remote" -> CommandResult("origin\nupstream\n", 0)
+                command.contains("aicode.upstreamRef") -> CommandResult("", 0)
+                else -> CommandResult("", 0)
+            }
+        }
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        assertEquals("upstream/main", repo.upstreamRef())
+    }
+
+    @Test
+    fun upstreamBranches_listsRemoteHeadsViaLsRemote() = runTest {
+        val engine = mockk<CommandEngine>()
+        val workspace = mockk<WorkspaceRepository>()
+        every { workspace.currentPath() } returns workPath
+        val commands = mutableListOf<String>()
+        coEvery { engine.runCommandSyncUnbounded(any(), any(), any()) } answers {
+            val command = invocation.args[0].toString()
+            commands.add(command)
+            when {
+                command == "git -c core.quotepath=false remote" -> CommandResult("origin\nupstream\n", 0)
+                command.contains("ls-remote") -> CommandResult(
+                    "${'a'}${'a'}\trefs/heads/main\n" +
+                        "${'b'}${'b'}\trefs/heads/feat/x\n",
+                    0
+                )
+                else -> CommandResult("", 0)
+            }
+        }
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        assertEquals(listOf("upstream/main", "upstream/feat/x"), repo.upstreamBranches())
+        val lsCmd = commands.first { it.contains("ls-remote") }
+        assertTrue(lsCmd.contains("--heads"))
+        assertFalse(lsCmd.contains("fetch"))
+    }
+
+    @Test
+    fun setUpstreamRepoUrl_addsUpstreamRemote() = runTest {
+        val engine = mockk<CommandEngine>()
+        val workspace = mockk<WorkspaceRepository>()
+        every { workspace.currentPath() } returns workPath
+        val commands = mutableListOf<String>()
+        coEvery { engine.runCommandSyncUnbounded(any(), any(), any()) } answers {
+            val command = invocation.args[0].toString()
+            commands.add(command)
+            when {
+                command == "git -c core.quotepath=false remote" -> CommandResult("origin\n", 0)
+                command.contains("--get-all") -> CommandResult("+refs/heads/*:refs/remotes/upstream/*\n", 0)
+                else -> CommandResult("", 0)
+            }
+        }
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        repo.setUpstreamRepoUrl("https://github.com/aaa/AiCode.git")
+        assertTrue(commands.any { it.contains("remote add upstream") && it.contains("https://github.com/aaa/AiCode.git") })
+    }
+
+    @Test
+    fun currentUpstream_parsesNameAndTreatsFatalAsNone() = runTest {
+        assertEquals("origin/main", createRepo("origin/main\n").currentUpstream())
+        assertNull(createRepo("fatal: no upstream configured for branch 'main'\n").currentUpstream())
+        assertNull(createRepo("HEAD\n").currentUpstream())
+    }
 }

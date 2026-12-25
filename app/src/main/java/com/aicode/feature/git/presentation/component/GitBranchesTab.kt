@@ -63,6 +63,7 @@ import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.SettingsDivider
 import com.aicode.core.ui.SettingsGroup
 import com.aicode.feature.git.domain.model.GitBranch
+import com.aicode.feature.git.domain.model.GitRemoteDivergence
 import com.aicode.feature.git.domain.model.GitTag
 import com.aicode.core.ui.ChevronRotationStyle
 import com.aicode.core.ui.ExpandableChevronIcon
@@ -70,10 +71,13 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Edit2
+import compose.icons.feathericons.Eye
+import compose.icons.feathericons.EyeOff
 import compose.icons.feathericons.GitBranch
 import compose.icons.feathericons.GitCommit
 import compose.icons.feathericons.GitMerge
 import compose.icons.feathericons.Plus
+import compose.icons.feathericons.RefreshCw
 import compose.icons.feathericons.Tag
 import compose.icons.feathericons.Trash2
 
@@ -85,6 +89,11 @@ internal fun BranchesTab(
     branchesLoading: Boolean,
     branchesLoaded: Boolean,
     checkoutLoading: String?,
+    upstreamDivergence: GitRemoteDivergence? = null,
+    divergenceLoading: Boolean = false,
+    onRefreshDivergence: () -> Unit = {},
+    showUpstreamDivergence: Boolean = true,
+    onToggleShowDivergence: () -> Unit = {},
     listState: LazyListState,
     onLoadBranches: () -> Unit = {},
     onCheckout: (String, Boolean) -> Unit,
@@ -472,11 +481,45 @@ internal fun BranchesTab(
             }
         }
         if (remoteBranches.isNotEmpty()) {
+            val remoteActions: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onRefreshDivergence,
+                        enabled = !divergenceLoading,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        if (divergenceLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                        } else {
+                            Icon(
+                                imageVector = FeatherIcons.RefreshCw,
+                                contentDescription = stringResource(R.string.git_upstream_refresh),
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.semanticColors.subtleText
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onToggleShowDivergence,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (showUpstreamDivergence) FeatherIcons.Eye else FeatherIcons.EyeOff,
+                            contentDescription = stringResource(
+                                if (showUpstreamDivergence) R.string.common_hide else R.string.common_show
+                            ),
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.semanticColors.subtleText
+                        )
+                    }
+                }
+            }
             item {
                 RefSectionHeader(
                     title = "${stringResource(R.string.git_remote)} (${remoteBranches.size})",
                     isExpanded = isExpanded("remote"),
-                    onToggle = { expanded["remote"] = !isExpanded("remote") }
+                    onToggle = { expanded["remote"] = !isExpanded("remote") },
+                    trailing = remoteActions
                 )
             }
             if (isExpanded("remote")) {
@@ -492,7 +535,9 @@ internal fun BranchesTab(
                             onMergeBranch = { pendingMerge = it },
                             onRenameBranch = {},
                             onDeleteBranch = {},
-                            onDeleteRemoteBranch = { pendingDelete = it to true }
+                            onDeleteRemoteBranch = { pendingDelete = it to true },
+                            upstreamDivergence = upstreamDivergence,
+                            showUpstreamDivergence = showUpstreamDivergence
                         )
                     }
                 }
@@ -594,8 +639,10 @@ private fun RefSectionHeader(
     title: String,
     isExpanded: Boolean,
     indent: Int = 0,
+    suffix: String? = null,
     onToggle: () -> Unit,
-    onAdd: (() -> Unit)? = null
+    onAdd: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -616,9 +663,19 @@ private fun RefSectionHeader(
             text = title,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
             fontWeight = FontWeight.Normal,
-            color = MaterialTheme.semanticColors.subtleText,
-            modifier = Modifier.weight(1f)
+            color = MaterialTheme.semanticColors.subtleText
         )
+        Spacer(Modifier.weight(1f))
+        if (suffix != null) {
+            Text(
+                text = suffix,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                modifier = Modifier.padding(start = Spacing.sm)
+            )
+        }
         if (onAdd != null) {
             IconButton(onClick = onAdd, modifier = Modifier.size(28.dp)) {
                 Icon(
@@ -629,6 +686,7 @@ private fun RefSectionHeader(
                 )
             }
         }
+        trailing?.invoke()
     }
 }
 
@@ -871,17 +929,25 @@ private fun ColumnScope.renderBranchTree(
     onMergeBranch: (String) -> Unit,
     onRenameBranch: (String) -> Unit,
     onDeleteBranch: (String) -> Unit,
-    onDeleteRemoteBranch: (String) -> Unit
+    onDeleteRemoteBranch: (String) -> Unit,
+    upstreamDivergence: GitRemoteDivergence? = null,
+    showUpstreamDivergence: Boolean = true
 ) {
     nodes.forEachIndexed { index, node ->
         val isFolder = node.children.isNotEmpty()
         val isOpen = expanded[node.fullPath] ?: true
         if (isFolder) {
             if (index > 0) SettingsDivider()
+            val suffix = if (isRemote && node.segment == "origin" && showUpstreamDivergence) {
+                upstreamDivergence?.let {
+                    "${stringResource(R.string.git_upstream_ahead, it.ahead)} · ${stringResource(R.string.git_upstream_behind, it.behind)}"
+                }
+            } else null
             RefSectionHeader(
                 title = node.segment,
                 isExpanded = isOpen,
                 indent = depth,
+                suffix = suffix,
                 onToggle = { expanded[node.fullPath] = !isOpen }
             )
         } else {
@@ -915,7 +981,11 @@ private fun ColumnScope.renderBranchTree(
             }
         }
         if (isFolder && isOpen) {
-            renderBranchTree(node.children, depth + 1, expanded, isRemote, checkoutLoading, onCheckout, onMergeBranch, onRenameBranch, onDeleteBranch, onDeleteRemoteBranch)
+            renderBranchTree(
+                node.children, depth + 1, expanded, isRemote, checkoutLoading,
+                onCheckout, onMergeBranch, onRenameBranch, onDeleteBranch, onDeleteRemoteBranch,
+                upstreamDivergence, showUpstreamDivergence
+            )
         }
     }
 }

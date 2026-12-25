@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.SettingsGroupHeader
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
+import compose.icons.feathericons.GitBranch
 
 /**
  * git 提交署名(user.name / user.email)与仓库地址配置：
@@ -40,12 +42,15 @@ internal fun GitUserIdentityCard(
     initialName: String,
     initialEmail: String,
     initialRepoUrl: String,
+    initialUpstreamRepoUrl: String,
     globalHint: String,
-    onSave: (name: String, email: String, repoUrl: String) -> Unit
+    onSave: (name: String, email: String, repoUrl: String, upstreamRepoUrl: String) -> Unit,
+    onChooseUpstream: (upstreamRepoUrl: String) -> Unit
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     var email by remember(initialEmail) { mutableStateOf(initialEmail) }
     var repoUrl by remember(initialRepoUrl) { mutableStateOf(initialRepoUrl) }
+    var upstreamRepoUrl by remember(initialUpstreamRepoUrl) { mutableStateOf(initialUpstreamRepoUrl) }
 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         SettingsGroupHeader(stringResource(R.string.git_identity_title))
@@ -68,11 +73,27 @@ internal fun GitUserIdentityCard(
             label = stringResource(R.string.git_remote_url),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
+        AppTextField(
+            value = upstreamRepoUrl,
+            onValueChange = { upstreamRepoUrl = it },
+            label = stringResource(R.string.git_upstream_repo_url_label),
+            placeholder = stringResource(R.string.git_upstream_repo_url_hint),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            trailingIcon = {
+                IconButton(onClick = { onChooseUpstream(upstreamRepoUrl) }) {
+                    Icon(
+                        FeatherIcons.GitBranch,
+                        contentDescription = stringResource(R.string.git_action_set_upstream),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        )
 
         Spacer(Modifier.height(Spacing.xs))
 
         Button(
-            onClick = { onSave(name.trim(), email.trim(), repoUrl.trim()) },
+            onClick = { onSave(name.trim(), email.trim(), repoUrl.trim(), upstreamRepoUrl.trim()) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp),

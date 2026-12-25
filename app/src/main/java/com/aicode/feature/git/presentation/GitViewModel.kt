@@ -6,12 +6,17 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aicode.R
+import com.aicode.core.net.GitHubApiException
+import com.aicode.core.net.GitHubRateLimitException
 import com.aicode.core.util.FileLogger
 import com.aicode.core.util.LineDiff
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
 import com.aicode.feature.git.data.repository.GitGraphDisplayMode
 import com.aicode.feature.git.data.repository.GitGraphDisplayRepository
 import com.aicode.feature.git.data.repository.GitLogPreferencesRepository
+import com.aicode.feature.git.data.repository.GitHubCompareRepository
+import com.aicode.feature.git.data.repository.GitHubCompareUnavailableException
+import com.aicode.feature.git.data.repository.GitUpstreamDivergenceRepository
 import com.aicode.feature.git.domain.GitCommandFailureException
 import com.aicode.feature.git.domain.GitOutputTooLargeException
 import com.aicode.feature.git.domain.GitErrorMessage
@@ -25,6 +30,7 @@ import com.aicode.feature.git.domain.model.GitStash
 import com.aicode.feature.git.domain.model.GitStatus
 import com.aicode.feature.git.domain.model.GitTab
 import com.aicode.feature.git.domain.model.GitTag
+import com.aicode.feature.git.domain.model.GitRemoteDivergence
 import com.aicode.feature.git.presentation.component.DiffData
 import com.aicode.feature.git.presentation.component.DiffRow
 import com.aicode.feature.git.presentation.component.highlightCode
@@ -33,6 +39,7 @@ import com.aicode.feature.settings.data.repository.ThemeSettingsRepository
 import com.aicode.feature.settings.domain.model.AppThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlin.math.ceil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,7 +72,9 @@ class GitViewModel @Inject constructor(
     private val themeSettings: ThemeSettingsRepository,
     private val agentWorkflow: AgentWorkflow,
     private val graphDisplayRepository: GitGraphDisplayRepository,
-    private val logPreferences: GitLogPreferencesRepository
+    private val logPreferences: GitLogPreferencesRepository,
+    private val githubCompareRepository: GitHubCompareRepository,
+    private val divergenceRepository: GitUpstreamDivergenceRepository
 ) : ViewModel() {
 
     private companion object {
@@ -128,6 +137,12 @@ class GitViewModel @Inject constructor(
         val branchesLoaded: Boolean = false,
         /** 正在加载全量分支/标签。 */
         val branchesLoading: Boolean = false,
+        /** origin 分支相对上游仓库分支的领先/落后数；仅在点击分支页刷新按钮成功后非 null。 */
+        val upstreamDivergence: GitRemoteDivergence? = null,
+        /** 分支页『远程』后是否显示领先/落后数字（本地持久化，默认 true）。 */
+        val showUpstreamDivergence: Boolean = true,
+        /** 正在通过 GitHub compare 接口获取上游领先/落后。 */
+        val divergenceLoading: Boolean = false,
         /** 储藏列表。 */
         val stashes: List<GitStash> = emptyList(),
         /** 正在加载储藏列表。 */
@@ -158,6 +173,11 @@ class GitViewModel @Inject constructor(
         viewModelScope.launch {
             graphDisplayRepository.modeFlow.collect { mode ->
                 _state.update { it.copy(graphDisplayMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            divergenceRepository.showDivergenceFlow.collect { visible ->
+                _state.update { it.copy(showUpstreamDivergence = visible) }
             }
         }
         viewModelScope.launch {
@@ -350,10 +370,16 @@ class GitViewModel @Inject constructor(
                     _state.update { it.copy(loading = false, notARepo = true, repos = repos, subdirs = subdirs, workspaceRoot = workspaceRoot, currentRepo = null) }
                     return@launch
                 }
+                // 存量仓库只填了仓库地址（remote.origin.url）时缺 fetch refspec / 上游绑定，
+                // 每次打开 Git 页补齐一次，否则状态永远显示「未设置上游」。
+                runCatching { repository.repairUpstreamTracking() }
                 val snap = loadSnapshot(includeIdentity = true)
                 val commits = snap.graph.toGitCommits()
+                val storedDivergence = runCatching {
+                    divergenceRepository.load(repository.repoContainerPath(), snap.status.branch)
+                }.getOrNull()
                 _state.update {
-                    it.copy(loading = false, notARepo = false, status = snap.status, commits = commits, graph = snap.graph, hasRemote = snap.hasRemote, hasIdentity = snap.hasIdentity, untrackedDirFiles = snap.untrackedDirFiles, branchesLoaded = false, branchesLoading = false, branches = emptyList(), tags = emptyList(), repos = repos, subdirs = subdirs, workspaceRoot = workspaceRoot, currentRepo = effectiveRepo)
+                    it.copy(loading = false, notARepo = false, status = snap.status, commits = commits, graph = snap.graph, hasRemote = snap.hasRemote, hasIdentity = snap.hasIdentity, untrackedDirFiles = snap.untrackedDirFiles, branchesLoaded = false, branchesLoading = false, branches = emptyList(), tags = emptyList(), repos = repos, subdirs = subdirs, workspaceRoot = workspaceRoot, currentRepo = effectiveRepo, upstreamDivergence = storedDivergence)
                 }
                 // 页面已打开：后台拉取全量分支/标签，用户切到 BRANCHES tab 时无需再等。
                 loadBranches()
@@ -371,6 +397,7 @@ class GitViewModel @Inject constructor(
     private fun runAction(
         @StringRes nameRes: Int,
         action: suspend () -> String,
+        successMsg: String? = null,
         onComplete: (suspend () -> Unit)? = null
     ) {
         if (_state.value.busy) return
@@ -379,7 +406,7 @@ class GitViewModel @Inject constructor(
             val name = context.getString(nameRes)
             val msg = try {
                 action()
-                context.getString(R.string.git_toast_action_success, name)
+                successMsg ?: context.getString(R.string.git_toast_action_success, name)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "${name}失败", e)
@@ -502,6 +529,7 @@ class GitViewModel @Inject constructor(
                     _state.update { it.copy(toast = context.getString(R.string.git_toast_not_repo)) }
                     return@launch
                 }
+                _state.update { it.copy(upstreamDivergence = null) }
                 repository.setRepoPath(path)
                 refresh()
             } catch (e: Exception) {
@@ -542,6 +570,55 @@ class GitViewModel @Inject constructor(
     /** 用户在首次推送 master 时选择保留 master 直接推送。 */
     fun pushDirectly() =
         runAction(R.string.git_push, { repository.push() })
+
+    /** 切换分支页『远程』后的领先/落后数字显示，并写入本地持久化。 */
+    fun setShowUpstreamDivergence(visible: Boolean) {
+        _state.update { it.copy(showUpstreamDivergence = visible) }
+        viewModelScope.launch { divergenceRepository.setShowDivergence(visible) }
+    }
+
+    /**
+     * 点击分支页「远程」标题后的刷新按钮：只发一个 GitHub compare 接口请求，
+     * 获取自己的仓库相对上游仓库（fork 来源）的领先/落后提交数，不下载 git 对象。
+     */
+    fun refreshUpstreamDivergence() {
+        if (_state.value.divergenceLoading) return
+        _state.update { it.copy(divergenceLoading = true) }
+        viewModelScope.launch {
+            try {
+                val divergence = githubCompareRepository.compareWithUpstream()
+                val branch = _state.value.status?.branch.orEmpty()
+                if (branch.isNotEmpty()) {
+                    divergenceRepository.save(repository.repoContainerPath(), branch, divergence)
+                }
+                _state.update { it.copy(divergenceLoading = false, upstreamDivergence = divergence) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                FileLogger.e(TAG, "获取上游差异失败", e)
+                _state.update { it.copy(divergenceLoading = false, toast = compareErrorMessage(e)) }
+            }
+        }
+    }
+
+    private fun compareErrorMessage(error: Throwable): String {
+        val detail = when (error) {
+            is GitHubRateLimitException -> {
+                val minutes = ceil((error.resetAtEpochSeconds * 1000 - System.currentTimeMillis()) / 60_000.0)
+                    .toInt().coerceAtLeast(1)
+                context.getString(R.string.git_release_error_rate_limited, minutes)
+            }
+            is GitHubApiException -> when (error.statusCode) {
+                404 -> context.getString(R.string.git_divergence_branch_not_found)
+                401 -> context.getString(R.string.git_release_error_unauthorized)
+                403 -> context.getString(R.string.git_divergence_forbidden)
+                else -> context.getString(R.string.git_release_error_http, error.statusCode, error.message.orEmpty())
+            }
+            is GitHubCompareUnavailableException -> context.getString(R.string.git_divergence_github_only)
+            is GitCommandFailureException -> GitErrorMessage.friendly(context, error.output)
+            else -> error.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.git_release_error_unknown)
+        }
+        return context.getString(R.string.git_divergence_load_failed, detail)
+    }
 
     /**
      * 打开某条提交的详情弹层。若文件清单尚未加载则先懒加载，加载完成后再打开弹层，

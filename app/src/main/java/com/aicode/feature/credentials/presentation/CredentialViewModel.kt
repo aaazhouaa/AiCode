@@ -11,6 +11,8 @@ import com.aicode.feature.credentials.data.remote.GitHubDeviceFlowClient
 import com.aicode.feature.credentials.data.remote.GitHubTokenPollResult
 import com.aicode.feature.credentials.domain.model.GitCredential
 import com.aicode.feature.credentials.domain.repository.CredentialRepository
+import com.aicode.feature.git.domain.GitCommandFailureException
+import com.aicode.feature.git.domain.GitErrorMessage
 import com.aicode.feature.git.domain.GitRepository
 import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -86,6 +88,14 @@ class CredentialViewModel @Inject constructor(
         val globalUserName: String = "",
         /** 容器 git config 当前 remote.origin.url，作仓库地址编辑框初值。 */
         val repoUrl: String = "",
+        /** 容器 git config 当前 remote.upstream.url（fork 来源原仓库），作上游仓库地址编辑框初值。 */
+        val upstreamRepoUrl: String = "",
+        /** 上游分支选择弹窗是否可见。 */
+        val upstreamPickerVisible: Boolean = false,
+        /** 上游分支选择弹窗的可选分支（如 upstream/main）。 */
+        val upstreamCandidates: List<String> = emptyList(),
+        /** 当前选中的上游分支（如 upstream/main）。 */
+        val upstreamRef: String? = null,
         /** 远程模式下「自动注入凭证到远程服务器」开关状态（按服务器独立记忆）。 */
         val autoInjectEnabled: Boolean = false,
         /** 远程模式下该服务器是否首次进入（未询问过），UI 据此弹确认框。 */
@@ -102,6 +112,10 @@ class CredentialViewModel @Inject constructor(
         val userEmail: String = "",
         val globalUserName: String = "",
         val repoUrl: String = "",
+        val upstreamRepoUrl: String = "",
+        val upstreamPickerVisible: Boolean = false,
+        val upstreamCandidates: List<String> = emptyList(),
+        val upstreamRef: String? = null,
         val autoInjectEnabled: Boolean = false,
         val showAutoInjectPrompt: Boolean = false,
         val isRemote: Boolean = false,
@@ -115,6 +129,10 @@ class CredentialViewModel @Inject constructor(
             userEmail = extra.userEmail,
             globalUserName = extra.globalUserName,
             repoUrl = extra.repoUrl,
+            upstreamRepoUrl = extra.upstreamRepoUrl,
+            upstreamPickerVisible = extra.upstreamPickerVisible,
+            upstreamCandidates = extra.upstreamCandidates,
+            upstreamRef = extra.upstreamRef,
             autoInjectEnabled = extra.autoInjectEnabled,
             showAutoInjectPrompt = extra.showAutoInjectPrompt,
             isRemote = extra.isRemote,
@@ -142,7 +160,9 @@ class CredentialViewModel @Inject constructor(
                         userName = gitRepository.getUserName(),
                         userEmail = gitRepository.getUserEmail(),
                         globalUserName = gitRepository.getUserName(),
-                        repoUrl = gitRepository.getRepoUrl()
+                        repoUrl = gitRepository.getRepoUrl(),
+                        upstreamRepoUrl = gitRepository.getUpstreamRepoUrl(),
+                        upstreamRef = runCatching { gitRepository.upstreamRef() }.getOrNull()
                     )
                 }
             }.onFailure { FileLogger.w(TAG, "读取 git 全局署名失败: ${it.message}") }
@@ -236,17 +256,66 @@ class CredentialViewModel @Inject constructor(
         }
     }
 
-    /** 保存提交署名与仓库地址：跑 `git config` 写入对应 key 真源 + 刷新回显。UI 与命令行同一文件。 */
-    fun saveUserIdentity(name: String, email: String, repoUrl: String) {
+    /** 保存提交署名、仓库地址与上游仓库地址：跑 `git config` 写入对应 key 真源 + 刷新回显。 */
+    fun saveUserIdentity(name: String, email: String, repoUrl: String, upstreamRepoUrl: String) {
         viewModelScope.launch {
             try {
                 gitRepository.setUserIdentity(name, email)
                 gitRepository.setRepoUrl(repoUrl)
+                gitRepository.setUpstreamRepoUrl(upstreamRepoUrl)
                 refreshIdentity()
                 toast(context.getString(R.string.credential_toast_identity_saved))
             } catch (e: Exception) {
                 FileLogger.e(TAG, "保存署名失败", e)
                 toast(context.getString(R.string.credential_toast_save_failed, e.message))
+            }
+        }
+    }
+
+    /** 打开上游分支选择弹窗：先保存上游仓库地址，再用 ls-remote 只拉分支引用列表（不下载提交）。 */
+    fun showUpstreamPicker(upstreamRepoUrl: String) {
+        viewModelScope.launch {
+            val url = upstreamRepoUrl.trim()
+            var error: String? = null
+            if (url.isNotEmpty()) {
+                runCatching { gitRepository.setUpstreamRepoUrl(url) }.onFailure { e ->
+                    val reason = (e as? GitCommandFailureException)?.output ?: e.message
+                    error = GitErrorMessage.friendly(context, reason ?: "")
+                }
+            }
+            val candidates = runCatching { gitRepository.upstreamBranches() }.getOrDefault(emptyList())
+            val current = runCatching { gitRepository.upstreamRef() }.getOrNull()
+            _extra.update {
+                it.copy(
+                    upstreamRepoUrl = url.ifEmpty { it.upstreamRepoUrl },
+                    upstreamPickerVisible = true,
+                    upstreamCandidates = candidates,
+                    upstreamRef = current,
+                    toast = error
+                )
+            }
+        }
+    }
+
+    fun hideUpstreamPicker() = _extra.update { it.copy(upstreamPickerVisible = false) }
+
+    /** 选择用于对比/合并的上游分支（如 upstream/main），不改动分支的推送/拉取跟踪关系。 */
+    fun selectUpstream(remoteBranch: String) {
+        viewModelScope.launch {
+            try {
+                gitRepository.setUpstreamRef(remoteBranch)
+                _extra.update {
+                    it.copy(
+                        upstreamPickerVisible = false,
+                        upstreamRef = remoteBranch,
+                        toast = context.getString(R.string.git_toast_upstream_set, remoteBranch)
+                    )
+                }
+            } catch (e: Exception) {
+                val reason = (e as? GitCommandFailureException)?.output ?: e.message
+                _extra.update {
+                    it.copy(upstreamPickerVisible = false, toast = GitErrorMessage.friendly(context, reason ?: ""))
+                }
             }
         }
     }

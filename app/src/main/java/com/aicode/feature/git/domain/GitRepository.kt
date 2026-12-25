@@ -54,6 +54,12 @@ class GitRepository @Inject constructor(
         const val MAX_DIFF_FILE_BYTES = 2L * 1024 * 1024
 
         val COMMIT_HASH_REGEX = Regex("[0-9a-fA-F]{40,64}")
+
+        /** 上游仓库（fork 来源原仓库）的固定远端名。 */
+        const val UPSTREAM_REMOTE = "upstream"
+
+        /** 本地配置里记录的上游分支（如 upstream/main）。 */
+        private const val UPSTREAM_REF_CONFIG = "aicode.upstreamRef"
     }
     /**
      * 执行一条 `git` 子命令，返回合并后的 stdout+stderr 文本。仅用于只读命令（status/branches/log/remote 等）：
@@ -348,6 +354,11 @@ class GitRepository @Inject constructor(
     /** 最近 [limit] 条提交。 */
     suspend fun log(limit: Int = 50): List<GitCommit> {
         val raw = git("log", "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s", "-n", limit.toString())
+        return parseCommitLog(raw)
+    }
+
+    /** 解析 `%H%x1f%h%x1f%an%x1f%ar%x1f%s` 格式的 git log 输出。 */
+    private fun parseCommitLog(raw: String): List<GitCommit> {
         if (raw.isBlank() || raw.startsWith("fatal:")) return emptyList()
         return raw.split('\n').mapNotNull { line ->
             val parts = line.removeSuffix("\r").split('\u001f')
@@ -611,29 +622,40 @@ class GitRepository @Inject constructor(
             .let { it.isNotBlank() && !it.startsWith("fatal") }
 
     /**
-     * 拉取：直接 `git pull`，凭据由容器 `credential.helper` 链自动注入——`store` 命中已有凭据秒过，
-     * 未命中时自定义 helper 经文件 IPC 触发 app 弹窗回填，git 自动续跑（见 [CredentialRequestBridge]）。
-     * 故不再在此预查 host 凭据：三端（UI/终端/AI）共用同一 helper 兜底，逻辑单一来源。remote 不存在
-     * 或真实失败由 [gitChecked] 据退出码抛 [GitCommandFailureException]，上层 toast。
+     * 拉取：当前分支没有上游时先补齐远端配置并尝试按同名远端分支自动绑定，再 `git pull`。
+     * 显式 `--no-rebase --no-edit` 走合并（与桌面 git 客户端一致），避免 git 在分叉时因未配置
+     * pull 策略直接报错、或尝试打开编辑器等待输入。
+     * 凭据由容器 `credential.helper` 链自动注入——`store` 命中已有凭据秒过，未命中时自定义 helper
+     * 经文件 IPC 触发 app 弹窗回填，git 自动续跑（见 [CredentialRequestBridge]）。
+     * remote 不存在或真实失败由 [gitChecked] 据退出码抛 [GitCommandFailureException]，上层 toast。
      */
-    suspend fun pull(): String = gitChecked("pull")
+    suspend fun pull(): String {
+        if (currentUpstream() == null) {
+            var bound = repairUpstreamTracking()
+            if (bound == null) {
+                val remote = defaultRemote()
+                    ?: throw GitCommandFailureException("no upstream branch: no remote configured")
+                ensureFetchRefspec(remote)
+                gitChecked("fetch", "--prune", remote)
+                bound = repairUpstreamTracking(remote)
+            }
+            if (bound == null) {
+                throw GitCommandFailureException("no same-name upstream branch for '${currentBranch().orEmpty()}'")
+            }
+        }
+        return gitChecked("pull", "--no-rebase", "--no-edit")
+    }
 
     /**
      * 推送：有上游则 `git push`；当前分支无上游时自动 `git push --set-upstream <remote> <branch>` 首推建关联，
      * 仿 Win/Mac git 客户端「首次推送自动建上游」体验，避免用户撞到 `fatal: has no upstream branch` 原始报错。
-     * remote 取 `git remote` 首个（多 remote 默认第一；无 remote 已被上层 hasRemote 门控挡掉）；
-     * 分支取 `git rev-parse --abbrev-ref HEAD`。凭据仍由容器 credential.helper 链兜底注入。
+     * remote 优先 origin、其次首个已配置远端；分支取当前分支名。凭据仍由容器 credential.helper 链兜底注入。
      */
     suspend fun push(): String {
-        val hasUpstream = runCatching { git("rev-parse", "--abbrev-ref", "@{upstream}").trim() }
-            .getOrDefault("")
-            .takeIf { it.isNotBlank() && it != "HEAD" && !it.startsWith("fatal") } != null
-        if (hasUpstream) return gitChecked("push")
-        val remote = git("remote").split('\n').firstOrNull { it.removeSuffix("\r").isNotBlank() }?.removeSuffix("\r")?.trim()
-            ?: throw GitCommandFailureException("未配置远程仓库")
-        val branch = git("rev-parse", "--abbrev-ref", "HEAD").removeSuffix("\r").trim()
-            .takeIf { it.isNotBlank() && it != "HEAD" }
-            ?: throw GitCommandFailureException("无法确定当前分支（处于 detached HEAD）")
+        if (currentUpstream() != null) return gitChecked("push")
+        val remote = defaultRemote() ?: throw GitCommandFailureException("未配置远程仓库")
+        val branch = currentBranch() ?: throw GitCommandFailureException("无法确定当前分支（处于 detached HEAD）")
+        ensureFetchRefspec(remote)
         return gitChecked("push", "--set-upstream", remote, branch)
     }
 
@@ -642,12 +664,8 @@ class GitRepository @Inject constructor(
      * 供 UI 弹窗询问用户是否重命名为现代通用的 main 分支。
      */
     suspend fun isFirstPushOfMaster(): Boolean {
-        val hasUpstream = runCatching { git("rev-parse", "--abbrev-ref", "@{upstream}").trim() }
-            .getOrDefault("")
-            .takeIf { it.isNotBlank() && it != "HEAD" && !it.startsWith("fatal") } != null
-        if (hasUpstream) return false
-        val branch = git("rev-parse", "--abbrev-ref", "HEAD").removeSuffix("\r").trim()
-        return branch == "master"
+        if (currentUpstream() != null) return false
+        return currentBranch() == "master"
     }
 
     /** 将当前 master 分支重命名为 main 并执行首次推送。 */
@@ -877,6 +895,10 @@ class GitRepository @Inject constructor(
     suspend fun setRepoUrl(url: String) {
         if (url.isNotBlank()) {
             gitChecked("config", "--local", "remote.origin.url", url)
+            // 只写 remote.origin.url 时 git 没有 fetch refspec：fetch 只写 FETCH_HEAD、状态永远
+            // 「未设置上游」。补齐 refspec（等价于 git remote add 的那条）并按同名远端分支尝试绑定。
+            runCatching { ensureFetchRefspec("origin") }
+            runCatching { repairUpstreamTracking("origin") }
         } else {
             // 空值删除 local 的 remote.origin.url，git config --unset 对不存在的 key 返回非零但不影响其它配置
             runCatching { gitChecked("config", "--local", "--unset", "remote.origin.url") }
@@ -888,6 +910,167 @@ class GitRepository @Inject constructor(
     /** 读取 git 当前实际生效的 remote.origin.url（local→global→system），UI 回显与编辑框初值。失败返回空串。 */
     suspend fun getRepoUrl(): String =
         runCatching { git("config", "--get", "remote.origin.url").trim() }.getOrDefault("").removeSuffix("\r")
+
+    /** 上游仓库（fork 来源原仓库）地址，即 `remote.upstream.url`；未配置返回空串。 */
+    suspend fun getUpstreamRepoUrl(): String =
+        runCatching { git("config", "--local", "--get", "remote.$UPSTREAM_REMOTE.url").trim() }
+            .getOrDefault("").removeSuffix("\r")
+
+    /**
+     * 写入或清除上游仓库地址（固定远端名 `upstream`，不影响你自己的 `origin` 仓库地址）。
+     * 写入时确保 fetch refspec 存在；清空时移除 upstream 远端及其远程跟踪引用。
+     */
+    suspend fun setUpstreamRepoUrl(url: String) {
+        val target = url.trim()
+        if (target.isBlank()) {
+            runCatching { gitChecked("remote", "remove", UPSTREAM_REMOTE) }
+            runCatching { gitChecked("config", "--local", "--unset", UPSTREAM_REF_CONFIG) }
+            return
+        }
+        if (UPSTREAM_REMOTE in remotes()) gitChecked("remote", "set-url", UPSTREAM_REMOTE, target)
+        else gitChecked("remote", "add", UPSTREAM_REMOTE, target)
+        runCatching { ensureFetchRefspec(UPSTREAM_REMOTE) }
+    }
+
+    /** 当前分支真实生效的上游短名（如 `origin/main`）；无上游或处于 detached HEAD 返回 null。 */
+    suspend fun currentUpstream(): String? =
+        parseUpstreamName(git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"))
+
+    /** 当前分支名；detached HEAD 或读取失败返回 null。 */
+    private suspend fun currentBranch(): String? {
+        val raw = git("rev-parse", "--abbrev-ref", "HEAD")
+        return raw.lineSequence().map { it.removeSuffix("\r").trim() }
+            .firstOrNull { it.isNotEmpty() && !it.startsWith("fatal") && it != "HEAD" }
+    }
+
+    /** 当前分支名（供 data 层拼 GitHub compare 请求）；detached HEAD 或读取失败返回 null。 */
+    suspend fun currentBranchName(): String? = currentBranch()
+
+    /** 已配置的全部远端名（`git remote`）。 */
+    suspend fun remotes(): List<String> {
+        val raw = git("remote")
+        if (raw.isBlank() || raw.startsWith("fatal:")) return emptyList()
+        return raw.lineSequence().map { it.removeSuffix("\r").trim() }
+            .filter { it.isNotEmpty() }.distinct().toList()
+    }
+
+    /** 默认远端：优先 origin，否则首个已配置远端；无远端返回 null。 */
+    private suspend fun defaultRemote(): String? {
+        val list = remotes()
+        return list.firstOrNull { it == "origin" } ?: list.firstOrNull()
+    }
+
+    /** 远端分支短名列表（如 `origin/main`）；只列已配置远端的分支，跳过符号引用与已移除远端的残留引用。 */
+    suspend fun remoteBranches(): List<String> {
+        val configured = remotes()
+        if (configured.isEmpty()) return emptyList()
+        val raw = runCatching {
+            git("for-each-ref", "--format=%(refname)\u001f%(symref)", "refs/remotes")
+        }.getOrDefault("")
+        if (raw.isBlank() || raw.startsWith("fatal:")) return emptyList()
+        return raw.lineSequence().mapNotNull { line ->
+            val parts = line.removeSuffix("\r").trim().split('\u001f')
+            val refname = parts.getOrNull(0).orEmpty()
+            val symref = parts.getOrNull(1).orEmpty()
+            if (!refname.startsWith("refs/remotes/") || refname.endsWith("/HEAD") || symref.isNotEmpty()) {
+                return@mapNotNull null
+            }
+            val short = refname.removePrefix("refs/remotes/")
+            if (configured.none { short.startsWith("$it/") }) return@mapNotNull null
+            short
+        }.distinct().toList()
+    }
+
+    /** 远端缺少 fetch refspec 时补齐（等价于 `git remote add` 写入的那条），否则 fetch 只写 FETCH_HEAD。 */
+    private suspend fun ensureFetchRefspec(remote: String) {
+        val existing = runCatching { git("config", "--local", "--get-all", "remote.$remote.fetch") }
+            .getOrDefault("").trim()
+        if (existing.isNotEmpty()) return
+        gitChecked("config", "--local", "remote.$remote.fetch", "+refs/heads/*:refs/remotes/$remote/*")
+    }
+
+    /**
+     * 补齐远端 fetch refspec，并在当前分支无上游时按同名远端分支自动绑定。
+     * 只看本地配置与已有 remote-tracking ref，不访问网络；整段合并为一条 shell 避免 Git 页每次
+     * 刷新多起几个 PRoot 进程。返回修复后生效的上游短名（如 `origin/main`），无上游返回 null。
+     */
+    suspend fun repairUpstreamTracking(remote: String? = null): String? {
+        val remoteArg = remote?.takeIf { it.isNotBlank() }
+        val d = "$"
+        val pickRemote = if (remoteArg != null) {
+            "r=${shellQuote(remoteArg)}; git remote 2>/dev/null | grep -qx \"${d}r\" || exit 0"
+        } else {
+            "r=origin; git remote 2>/dev/null | grep -qx origin || r=${d}(git remote 2>/dev/null | head -n 1)"
+        }
+        val script = """
+            $pickRemote
+            [ -n "${d}r" ] || exit 0
+            if [ -z "${d}(git config --local --get-all "remote.${d}r.fetch" 2>/dev/null)" ]; then
+              git config --local "remote.${d}r.fetch" "+refs/heads/*:refs/remotes/${d}r/*" >/dev/null 2>&1 || exit 0
+            fi
+            if ! git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
+              b=${d}(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+              if [ -n "${d}b" ] && [ "${d}b" != "HEAD" ] && git rev-parse --verify --quiet "refs/remotes/${d}r/${d}b" >/dev/null 2>&1; then
+                git branch --set-upstream-to="${d}r/${d}b" "${d}b" >/dev/null 2>&1
+              fi
+            fi
+            git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null
+        """.trimIndent()
+        val out = runCatching { engine.runCommandSyncUnbounded(script, repoCwd()).output }.getOrDefault("")
+        return parseUpstreamName(out)
+    }
+
+    /** 解析 `git rev-parse --abbrev-ref --symbolic-full-name @{upstream}` 的输出为上游短名；无上游返回 null。 */
+    private fun parseUpstreamName(raw: String): String? {
+        val name = raw.lineSequence().map { it.removeSuffix("\r").trim() }
+            .firstOrNull { it.isNotEmpty() && !it.startsWith("fatal") } ?: return null
+        return name.takeIf { it != "HEAD" && !it.contains(' ') && !it.startsWith("usage:") }
+    }
+
+    /**
+     * 上游仓库的可选分支（如 `upstream/main`）：用 `git ls-remote --heads upstream` 只取远端分支引用列表，
+     * 不下载提交对象（比 fetch 快得多）。未配置 upstream 远端或执行失败返回空列表。
+     */
+    suspend fun upstreamBranches(): List<String> {
+        if (UPSTREAM_REMOTE !in remotes()) return emptyList()
+        val result = runCatching {
+            engine.runCommandSyncUnbounded(
+                buildGitCommand(arrayOf("ls-remote", "--heads", UPSTREAM_REMOTE)),
+                repoCwd()
+            )
+        }.getOrNull() ?: return emptyList()
+        if (result.exitCode != 0) return emptyList()
+        return result.output.lineSequence().mapNotNull { line ->
+            val ref = line.removeSuffix("\r").trim().substringAfter('\t', "")
+            if (!ref.startsWith("refs/heads/")) return@mapNotNull null
+            val branch = ref.removePrefix("refs/heads/")
+            if (branch.isEmpty()) null else "$UPSTREAM_REMOTE/$branch"
+        }.distinct().toList()
+    }
+
+    /**
+     * 当前用于对比/合并的上游分支：优先用户选择并已保存的，否则默认 `upstream/main`。
+     * 未配置上游仓库返回 null。
+     */
+    suspend fun upstreamRef(): String? {
+        if (UPSTREAM_REMOTE !in remotes()) return null
+        val configured = runCatching {
+            git("config", "--local", "--get", UPSTREAM_REF_CONFIG).trim()
+        }.getOrDefault("").removeSuffix("\r")
+        if (configured.startsWith("$UPSTREAM_REMOTE/") && configured.length > "$UPSTREAM_REMOTE/".length) {
+            return configured
+        }
+        return "$UPSTREAM_REMOTE/main"
+    }
+
+    /** 选择用于对比/合并的上游分支（如 `upstream/main`），记录到本地配置；不改分支跟踪关系。 */
+    suspend fun setUpstreamRef(remoteBranch: String): String {
+        if (!remoteBranch.startsWith("$UPSTREAM_REMOTE/") || remoteBranch.length <= "$UPSTREAM_REMOTE/".length) {
+            throw GitCommandFailureException("remote branch is not available: $remoteBranch")
+        }
+        gitChecked("config", "--local", UPSTREAM_REF_CONFIG, remoteBranch)
+        return remoteBranch
+    }
 
     /**
      * 读取指定 ref（提交/分支/标签）下某文件的完整内容（`git show <ref>:<path>`）。

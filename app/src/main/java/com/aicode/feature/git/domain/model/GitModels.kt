@@ -62,4 +62,13 @@ data class GitStatus(
         get() = staged.isNotEmpty() || unstaged.isNotEmpty() || untracked.isNotEmpty() || conflicted.isNotEmpty()
 }
 
+/**
+ * origin 远端分支相对上游仓库（fork 来源原仓库）分支的领先/落后提交数。
+ * 用于分支页「远程」分组在 origin 后展示。
+ */
+data class GitRemoteDivergence(
+    val ahead: Int,
+    val behind: Int
+)
+
 enum class GitTab { STATUS, BRANCHES, LOG }

@@ -118,12 +118,21 @@ object GitErrorMessage {
             return R.string.git_error_partial_commit_during_merge
 
         // ---- 拉取/推送 ----
+        // 未配置上游仓库（fork 来源原仓库）地址
+        if (raw.contains("upstream repository not configured"))
+            return R.string.git_error_no_upstream_remote
+        // 目标分支不属于已配置远端，或远端跟踪引用已失效
+        if (raw.contains("remote branch is not available") || raw.contains("cannot set up tracking information"))
+            return R.string.git_error_upstream_branch_unavailable
         // 无上游跟踪信息
         if (raw.contains("no tracking information"))
             return R.string.git_error_no_tracking_information
         // 当前分支无上游
-        if (raw.contains("has no upstream branch"))
+        if (raw.contains("has no upstream branch") || raw.contains("no upstream branch"))
             return R.string.git_error_no_upstream
+        // 远端没有与当前分支同名的分支，无法自动绑定上游
+        if (raw.contains("no same-name upstream branch"))
+            return R.string.git_error_no_upstream_same_branch
         // 未指定拉取来源
         if (raw.contains("You asked to pull from the remote") || raw.contains("but did not specify a branch"))
             return R.string.git_error_pull_no_branch
@@ -134,11 +143,13 @@ object GitErrorMessage {
         if (raw.contains("src refspec") && raw.contains("does not match any"))
             return R.string.git_error_nothing_to_push
         // 本地与远程分叉
-        if (raw.contains("You have divergent branches"))
+        if (raw.contains("You have divergent branches") ||
+            raw.contains("Need to specify how to reconcile divergent branches"))
             return R.string.git_error_divergent_branches
         // 推送被拒（非快进 / 远程有更新）
         if (raw.contains("non-fast-forward") || raw.contains("rejected") && raw.contains("fetch first") ||
-            raw.contains("Updates were rejected because the remote contains"))
+            raw.contains("Updates were rejected because the remote contains") ||
+            raw.contains("Updates were rejected because the tip of your current branch is behind"))
             return R.string.git_error_push_rejected_fetch_first
         // 远程钩子/分支保护拒绝
         if (raw.contains("remote rejected") || raw.contains("hook declined"))

@@ -158,8 +158,10 @@ fun CredentialScreen(
                             initialName = state.userName,
                             initialEmail = state.userEmail,
                             initialRepoUrl = state.repoUrl,
+                            initialUpstreamRepoUrl = state.upstreamRepoUrl,
                             globalHint = state.globalUserName,
-                            onSave = viewModel::saveUserIdentity
+                            onSave = viewModel::saveUserIdentity,
+                            onChooseUpstream = viewModel::showUpstreamPicker
                         )
                         if (state.isRemote) {
                             Spacer(Modifier.height(Spacing.md))
@@ -242,6 +244,15 @@ fun CredentialScreen(
             initial = null,
             onDismiss = { isAddingCredential = false },
             onSave = { viewModel.saveCredential(it); isAddingCredential = false }
+        )
+    }
+
+    if (state.upstreamPickerVisible) {
+        UpstreamBranchPickerDialog(
+            candidates = state.upstreamCandidates,
+            currentUpstream = state.upstreamRef,
+            onSelect = viewModel::selectUpstream,
+            onDismiss = viewModel::hideUpstreamPicker
         )
     }
 

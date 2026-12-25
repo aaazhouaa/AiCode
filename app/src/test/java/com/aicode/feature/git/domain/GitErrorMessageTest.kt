@@ -135,6 +135,44 @@ class GitErrorMessageTest {
         assertEquals(R.string.git_error_push_rejected_fetch_first, GitErrorMessage.friendlyRes(raw))
     }
 
+    @Test
+    fun updatesRejectedBranchBehind_returnsPullFirstHint() {
+        val raw = "hint: Updates were rejected because the tip of your current branch is behind\n" +
+            "hint: its remote counterpart."
+        assertEquals(R.string.git_error_push_rejected_fetch_first, GitErrorMessage.friendlyRes(raw))
+    }
+
+    @Test
+    fun divergentBranchesPullReconcile_returnsDivergentHint() {
+        val raw = "hint: You have divergent branches and need to specify how to reconcile them.\n" +
+            "fatal: Need to specify how to reconcile divergent branches."
+        assertEquals(R.string.git_error_divergent_branches, GitErrorMessage.friendlyRes(raw))
+    }
+
+    @Test
+    fun noSameNameUpstreamBranch_returnsSelectUpstreamHint() {
+        val raw = "no same-name upstream branch for 'main'"
+        assertEquals(R.string.git_error_no_upstream_same_branch, GitErrorMessage.friendlyRes(raw))
+    }
+
+    @Test
+    fun cannotSetUpTracking_returnsUnavailableHint() {
+        val raw = "fatal: cannot set up tracking information; starting point 'upstream/main' is not a branch"
+        assertEquals(R.string.git_error_upstream_branch_unavailable, GitErrorMessage.friendlyRes(raw))
+    }
+
+    @Test
+    fun remoteBranchNotAvailableMarker_returnsUnavailableHint() {
+        val raw = "remote branch is not available: upstream/main"
+        assertEquals(R.string.git_error_upstream_branch_unavailable, GitErrorMessage.friendlyRes(raw))
+    }
+
+    @Test
+    fun upstreamRepoNotConfigured_returnsUpstreamRepoSettingsHint() {
+        val raw = "upstream repository not configured"
+        assertEquals(R.string.git_error_no_upstream_remote, GitErrorMessage.friendlyRes(raw))
+    }
+
     // ── 提交署名 ────────────────────────────────────────────────
 
     @Test
