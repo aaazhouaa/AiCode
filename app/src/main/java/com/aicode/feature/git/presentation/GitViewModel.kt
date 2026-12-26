@@ -37,6 +37,7 @@ import com.aicode.feature.git.presentation.component.highlightCode
 import com.aicode.feature.git.presentation.component.inferSyntaxLanguage
 import com.aicode.feature.settings.data.repository.ThemeSettingsRepository
 import com.aicode.feature.settings.domain.model.AppThemeMode
+import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlin.math.ceil
@@ -74,7 +75,8 @@ class GitViewModel @Inject constructor(
     private val graphDisplayRepository: GitGraphDisplayRepository,
     private val logPreferences: GitLogPreferencesRepository,
     private val githubCompareRepository: GitHubCompareRepository,
-    private val divergenceRepository: GitUpstreamDivergenceRepository
+    private val divergenceRepository: GitUpstreamDivergenceRepository,
+    private val workspaceRepository: WorkspaceRepository
 ) : ViewModel() {
 
     private companion object {
@@ -169,6 +171,9 @@ class GitViewModel @Inject constructor(
     /** 提交者筛选图当前正在执行的加载任务（切换筛选/刷新时取消旧任务，避免过期结果覆盖）。 */
     private var authorGraphJob: Job? = null
 
+    /** 正在执行的刷新任务；再次刷新（如切换工作区）时取消旧任务，避免旧项目结果覆盖新项目。 */
+    private var refreshJob: Job? = null
+
     init {
         viewModelScope.launch {
             graphDisplayRepository.modeFlow.collect { mode ->
@@ -186,6 +191,18 @@ class GitViewModel @Inject constructor(
                 if (state.commitAuthorFilter == null) state.copy(commitAuthorFilter = saved) else state
             }
             refresh()
+        }
+        // 切换工作区后本页仍挂载：清掉上一项目的领先/落后并重新刷新当前工作区。
+        viewModelScope.launch {
+            var lastWorkspaceKey = workspaceRepository.current.value?.ref?.stableKey
+            workspaceRepository.current.collect { workspace ->
+                val key = workspace?.ref?.stableKey ?: return@collect
+                if (key != lastWorkspaceKey) {
+                    lastWorkspaceKey = key
+                    _state.update { it.copy(upstreamDivergence = null) }
+                    refresh()
+                }
+            }
         }
     }
 
@@ -356,7 +373,8 @@ class GitViewModel @Inject constructor(
             return
         }
         _state.update { it.copy(loading = true, toast = null) }
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             try {
                 // 发现工作区里的 git 仓库（根 + 一层子目录），选中当前或默认仓库。
                 val repos = repository.discoverRepos()
@@ -367,7 +385,7 @@ class GitViewModel @Inject constructor(
                 val effectiveRepo = current?.takeIf { it in repos } ?: repos.firstOrNull()
                 repository.setRepoPath(effectiveRepo)
                 if (effectiveRepo == null) {
-                    _state.update { it.copy(loading = false, notARepo = true, repos = repos, subdirs = subdirs, workspaceRoot = workspaceRoot, currentRepo = null) }
+                    _state.update { it.copy(loading = false, notARepo = true, repos = repos, subdirs = subdirs, workspaceRoot = workspaceRoot, currentRepo = null, upstreamDivergence = null) }
                     return@launch
                 }
                 // 存量仓库只填了仓库地址（remote.origin.url）时缺 fetch refspec / 上游绑定，
@@ -375,9 +393,12 @@ class GitViewModel @Inject constructor(
                 runCatching { repository.repairUpstreamTracking() }
                 val snap = loadSnapshot(includeIdentity = true)
                 val commits = snap.graph.toGitCommits()
+                val projectKey = repository.repoProjectKey()
                 val storedDivergence = runCatching {
-                    divergenceRepository.load(repository.repoContainerPath(), snap.status.branch)
+                    divergenceRepository.load(projectKey, snap.status.branch)
                 }.getOrNull()
+                // 刷新期间已切到其它项目：丢弃本次结果，由新项目的刷新接管状态。
+                if (repository.repoProjectKey() != projectKey) return@launch
                 _state.update {
                     it.copy(loading = false, notARepo = false, status = snap.status, commits = commits, graph = snap.graph, hasRemote = snap.hasRemote, hasIdentity = snap.hasIdentity, untrackedDirFiles = snap.untrackedDirFiles, branchesLoaded = false, branchesLoading = false, branches = emptyList(), tags = emptyList(), repos = repos, subdirs = subdirs, workspaceRoot = workspaceRoot, currentRepo = effectiveRepo, upstreamDivergence = storedDivergence)
                 }
@@ -583,13 +604,18 @@ class GitViewModel @Inject constructor(
      */
     fun refreshUpstreamDivergence() {
         if (_state.value.divergenceLoading) return
+        val projectKey = repository.repoProjectKey()
+        val branch = _state.value.status?.branch.orEmpty()
         _state.update { it.copy(divergenceLoading = true) }
         viewModelScope.launch {
             try {
                 val divergence = githubCompareRepository.compareWithUpstream()
-                val branch = _state.value.status?.branch.orEmpty()
+                if (repository.repoProjectKey() != projectKey) {
+                    _state.update { it.copy(divergenceLoading = false) }
+                    return@launch
+                }
                 if (branch.isNotEmpty()) {
-                    divergenceRepository.save(repository.repoContainerPath(), branch, divergence)
+                    divergenceRepository.save(projectKey, branch, divergence)
                 }
                 _state.update { it.copy(divergenceLoading = false, upstreamDivergence = divergence) }
             } catch (e: Exception) {

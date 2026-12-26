@@ -159,6 +159,16 @@ class GitRepository @Inject constructor(
     }
 
     /**
+     * 当前仓库的项目键：工作区实例 + 仓库绝对路径，供本地持久化按项目区分。
+     * 容器挂载路径 [repoContainerPath] 对所有工作区的根目录都是 `~/workspace`，跨工作区会撞键。
+     */
+    fun repoProjectKey(): String {
+        val workspaceKey = workspaceRepository.activeWorkspace()?.ref?.stableKey
+            ?: workspaceRepository.currentPath().trimEnd('/')
+        return "$workspaceKey|${repoCwd().trimEnd('/')}"
+    }
+
+    /**
      * 执行一条 `git` **写**子命令，据退出码判成败：非零（真实失败）抛 [GitCommandFailureException]
      * 携带 git 输出文本，上层 [com.aicode.feature.git.presentation.GitViewModel.runAction] 据此如实显示
      * 「失败 + 原因」而非误报成功。代表场景：未配置署名提交、未授权推送、合并冲突。空退出码（超时/异常）

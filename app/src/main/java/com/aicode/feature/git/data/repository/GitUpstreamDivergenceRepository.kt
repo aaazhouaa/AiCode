@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.aicode.core.datastore.preferencesCorruptionHandler
 import com.aicode.feature.git.domain.model.GitRemoteDivergence
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -21,7 +22,7 @@ private val Context.gitUpstreamDivergenceDataStore by preferencesDataStore(
 
 /**
  * 持久化「origin 相对上游仓库的领先/落后」结果与分支页眼睛图标的显示开关。
- * 领先/落后按仓库容器路径与当前分支区分；眼睛开关全局一份，默认睁开。
+ * 领先/落后按项目（工作区与仓库）与当前分支区分；眼睛开关全局一份，默认睁开。
  */
 @Singleton
 class GitUpstreamDivergenceRepository @Inject constructor(
@@ -42,7 +43,7 @@ class GitUpstreamDivergenceRepository @Inject constructor(
         }
     }
 
-    /** 读取 [repoKey] 仓库、[branch] 分支上次保存的领先/落后；无记录或分支不匹配返回 null。 */
+    /** 读取 [repoKey] 项目、[branch] 分支上次保存的领先/落后；无记录或分支不匹配返回 null。 */
     suspend fun load(repoKey: String, branch: String): GitRemoteDivergence? {
         val raw = runCatching {
             context.gitUpstreamDivergenceDataStore.data.first()[key(repoKey)]
@@ -62,5 +63,9 @@ class GitUpstreamDivergenceRepository @Inject constructor(
         }
     }
 
-    private fun key(repoKey: String) = stringPreferencesKey("divergence_${repoKey.hashCode()}")
+    private fun key(repoKey: String) = stringPreferencesKey(
+        "divergence_" + MessageDigest.getInstance("SHA-256")
+            .digest(repoKey.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    )
 }

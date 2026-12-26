@@ -26,6 +26,7 @@ import com.aicode.feature.execution.domain.ExecutionModeHolder
 import com.aicode.feature.execution.domain.TerminalSessionProvider
 import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
 import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.core.workspace.model.Workspace
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -120,6 +121,45 @@ class GitRepositoryTest {
 
         assertEquals(listOf(workPath), repo.discoverRepos())
         assertTrue(repo.listSubdirectories().isEmpty())
+    }
+
+    @Test
+    fun repoProjectKey_distinguishesWorkspacesSharingContainerRoot() = runTest {
+        val engine = mockk<CommandEngine>(relaxed = true)
+        val workspace = mockk<WorkspaceRepository>()
+        val pathA = "/data/projects/a"
+        val pathB = "/data/projects/b"
+        every { workspace.currentPath() } returns pathA
+        every { workspace.activeWorkspace() } returns Workspace(name = "a", path = pathA, id = "id-a")
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+        // 容器挂载路径对所有工作区根目录都是 ~/workspace，不能用作持久化键
+        assertEquals("~/workspace", repo.repoContainerPath())
+        val keyA = repo.repoProjectKey()
+
+        every { workspace.currentPath() } returns pathB
+        every { workspace.activeWorkspace() } returns Workspace(name = "b", path = pathB, id = "id-b")
+        val keyB = repo.repoProjectKey()
+
+        assertTrue(keyA != keyB)
+        assertTrue(keyA.endsWith(pathA))
+        assertTrue(keyB.endsWith(pathB))
+    }
+
+    @Test
+    fun repoProjectKey_distinguishesReposWithinSameWorkspaceAndFallsBackToPath() = runTest {
+        val engine = mockk<CommandEngine>(relaxed = true)
+        val workspace = mockk<WorkspaceRepository>()
+        val workPath = "/data/projects/a"
+        every { workspace.currentPath() } returns workPath
+        every { workspace.activeWorkspace() } returns null
+        val repo = GitRepository(engine, workspace, ExecutionModeHolder())
+
+        val rootKey = repo.repoProjectKey()
+        assertTrue(rootKey.endsWith(workPath))
+        repo.setRepoPath("$workPath/sub")
+        val subKey = repo.repoProjectKey()
+        assertTrue(rootKey != subKey)
+        assertTrue(subKey.endsWith("$workPath/sub"))
     }
 
     @Test
