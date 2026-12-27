@@ -71,6 +71,7 @@ import com.aicode.feature.agent.presentation.FileTreeNode
 import com.aicode.feature.agent.presentation.WorkspaceSessionGroup
 import com.aicode.core.plugin.PluginUiEntry
 import com.aicode.core.ui.pluginPageIcon
+import com.aicode.core.workspace.FileEntry
 import com.aicode.core.workspace.model.WorkspaceRef
 import com.aicode.feature.workspace.domain.model.WorkspaceSidebarPreferences
 import com.aicode.feature.workspace.presentation.component.WorkspaceSidebarDialog
@@ -163,6 +164,11 @@ fun ChatDrawerContent(
     workspaceName: String = "",
     onAddLocalFolder: (Uri) -> Unit = {},
     onRemoveLocalFolder: (String) -> Unit = {},
+    onAddContainerFolder: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
+    onRemoveContainerFolder: (String) -> Unit = {},
+    onRemoveSafFolder: (String) -> Unit = {},
+    onRootOrderChange: (List<String>) -> Unit = {},
+    onListContainerDirs: (String, (List<FileEntry>?) -> Unit) -> Unit = { _, _ -> },
     onUploadFiles: (String, List<Uri>) -> Unit = { _, _ -> },
     onUploadFolder: (String, Uri) -> Unit = { _, _ -> },
     onNavigateToBrowser: (() -> Unit)? = null,
@@ -316,6 +322,11 @@ fun ChatDrawerContent(
                         onClearClipboard = onClearClipboard,
                         onAddLocalFolder = onAddLocalFolder,
                         onRemoveLocalFolder = onRemoveLocalFolder,
+                        onAddContainerFolder = onAddContainerFolder,
+                        onRemoveContainerFolder = onRemoveContainerFolder,
+                        onRemoveSafFolder = onRemoveSafFolder,
+                        onRootOrderChange = onRootOrderChange,
+                        onListContainerDirs = onListContainerDirs,
                         onUploadFiles = onUploadFiles,
                         onUploadFolder = onUploadFolder,
                         filePluginEntries = filePluginEntries,
