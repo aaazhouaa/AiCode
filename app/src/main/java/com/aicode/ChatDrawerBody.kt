@@ -101,6 +101,7 @@ internal fun ChatDrawerBody(
 
     // 侧栏需要的数据。
     val sidebarPreferences by workspaceViewModel.sidebarPreferences.collectAsStateWithLifecycle()
+    val dateGroupOverrides by agentViewModel.sessionDateGroups.overrides.collectAsStateWithLifecycle()
     val isLoadingSessions by agentViewModel.isLoadingSessions.collectAsStateWithLifecycle()
     val isInitializingWorkspace by workspaceViewModel.isInitializing.collectAsStateWithLifecycle()
     val externalSessionGroups by agentViewModel.externalSessionGroups.collectAsStateWithLifecycle()
@@ -153,6 +154,7 @@ internal fun ChatDrawerBody(
         ChatDrawerContent(
             workspaceGroups = visibleWorkspaceGroups,
             sidebarPreferences = sidebarPreferences,
+            dateGroupOverrides = dateGroupOverrides,
             currentWorkspaceRef = currentWorkspace?.ref,
             sessionsLoading = isInitializingWorkspace || isLoadingSessions ||
                 (currentWorkspace != null && currentSessionId == null),
@@ -245,6 +247,9 @@ internal fun ChatDrawerBody(
             },
             onWorkspaceDialog = { workspaceNavigation.workspaceSidebarDialog = it },
             onWorkspacesCollapsedChange = { refs, collapsed -> workspaceViewModel.setWorkspacesCollapsed(refs, collapsed) },
+            onDateGroupExpandedChange = { ref, dateKey, expanded ->
+                agentViewModel.sessionDateGroups.setExpanded(ref, dateKey, expanded)
+            },
             onWorkspaceOrderChange = { refs -> workspaceViewModel.setWorkspaceOrder(refs) },
             onDelete = { agentViewModel.deleteSession(it.id) },
             onDeleteSessions = { agentViewModel.deleteSessions(it) },

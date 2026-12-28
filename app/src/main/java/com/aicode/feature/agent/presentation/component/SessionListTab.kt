@@ -83,6 +83,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 internal class SessionListTabState(
     val workspaceGroups: List<WorkspaceSessionGroup>,
     val sidebarPreferences: WorkspaceSidebarPreferences,
+    val dateGroupOverrides: Map<String, Map<String, Boolean>>,
     val currentWorkspaceRef: WorkspaceRef?,
     val sessionsLoading: Boolean,
     val externalSessionGroups: List<ExternalSessionGroup>,
@@ -103,6 +104,7 @@ internal class SessionListTabState(
     val onNewSessionInWorkspace: (WorkspaceSessionGroup) -> Unit,
     val onWorkspaceDialog: (WorkspaceSidebarDialog) -> Unit,
     val onWorkspacesCollapsedChange: (List<WorkspaceRef>, Boolean) -> Unit,
+    val onDateGroupExpandedChange: (WorkspaceRef, String, Boolean) -> Unit,
     val onWorkspaceOrderChange: (List<WorkspaceRef>) -> Unit,
     val onLongClick: (ChatSession) -> Unit,
     val onOpenSearchHit: (ChatSearchHit) -> Unit,
@@ -155,12 +157,6 @@ private fun SessionListContent(state: SessionListTabState) {
             restore = { it.toSet() }
         )
     ) { mutableStateOf(emptySet<String>()) }
-    var collapsedDateKeys by rememberSaveable(
-        stateSaver = listSaver<Set<String>, String>(
-            save = { it.toList() },
-            restore = { it.toSet() }
-        )
-    ) { mutableStateOf(emptySet<String>()) }
     var collapsedExternalGroups by rememberSaveable(
         stateSaver = listSaver<Set<String>, String>(
             save = { it.toList() },
@@ -185,10 +181,8 @@ private fun SessionListContent(state: SessionListTabState) {
     LaunchedEffect(savedOrder, pendingOrder) {
         if (pendingOrder == savedOrder) pendingOrder = null
     }
-    LaunchedEffect(refs, state.sidebarPreferences, locallyCollapsed) {
-        locallyCollapsed = locallyCollapsed.filterTo(mutableSetOf()) {
-            it in refs && !state.sidebarPreferences.isCollapsed(it)
-        }
+    LaunchedEffect(refs) {
+        locallyCollapsed = locallyCollapsed.filterTo(mutableSetOf()) { it in refs }
     }
     val reorderableState = rememberReorderableLazyListState(state.listState) { from, to ->
         val order = dragOrder ?: return@rememberReorderableLazyListState
@@ -212,9 +206,9 @@ private fun SessionListContent(state: SessionListTabState) {
             false
         } else {
             if (expandedRefs.isNotEmpty()) {
+                // 拖拽前临时收起，不改写持久化的折叠状态；松手后恢复展开。
                 locallyCollapsed = locallyCollapsed + expandedRefs
                 state.listState.requestScrollToItem(externalRowCount + index, -item.offset)
-                state.onWorkspacesCollapsedChange(expandedRefs, true)
             }
             true
         }
@@ -311,10 +305,14 @@ private fun SessionListContent(state: SessionListTabState) {
                                     state.onWorkspaceOrderChange(dropped)
                                 }
                                 dragOrder = null
+                                locallyCollapsed = emptySet()
                                 haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
                             }
                         ),
-                        onToggle = { state.onWorkspacesCollapsedChange(listOf(ref), !collapsed) },
+                        onToggle = {
+                            locallyCollapsed = locallyCollapsed - ref
+                            state.onWorkspacesCollapsedChange(listOf(ref), !collapsed)
+                        },
                         onNewSession = { state.onNewSessionInWorkspace(group) },
                         onMore = { state.onWorkspaceDialog(WorkspaceSidebarDialog.More(ref)) }
                     )
@@ -331,20 +329,20 @@ private fun SessionListContent(state: SessionListTabState) {
                         )
                     }
                 }
-                dateGroupsByRef[ref].orEmpty().forEach { dateGroup ->
+                val dateOverrides = state.dateGroupOverrides[ref.stableKey]
+                dateGroupsByRef[ref].orEmpty().forEachIndexed { dateIndex, dateGroup ->
                     val dateKey = dateGroup.date.toString()
-                    val dateCollapsed = dateKey in collapsedDateKeys
+                    val dateExpanded = isDateGroupExpanded(dateOverrides, dateKey, isLatest = dateIndex == 0)
                     item(key = "date-$headerKey-$dateKey", contentType = "date-header") {
                         SessionDateGroupHeader(
                             label = sessionDateGroupLabel(dateGroup.date),
-                            expanded = !dateCollapsed,
+                            expanded = dateExpanded,
                             onClick = {
-                                collapsedDateKeys = if (dateCollapsed) collapsedDateKeys - dateKey
-                                else collapsedDateKeys + dateKey
+                                state.onDateGroupExpandedChange(ref, dateKey, !dateExpanded)
                             }
                         )
                     }
-                    if (dateCollapsed) return@forEach
+                    if (!dateExpanded) return@forEachIndexed
                     itemsIndexed(
                         items = dateGroup.sessions,
                         key = { _, session -> session.id },
@@ -445,6 +443,13 @@ private data class SessionDateGroup(
     val date: LocalDate,
     val sessions: List<ChatSession>
 )
+
+/** 日期分组是否展开：手动改过的按持久化记录，未改过的默认只展开最近（第一）组。 */
+internal fun isDateGroupExpanded(
+    overrides: Map<String, Boolean>?,
+    dateKey: String,
+    isLatest: Boolean
+): Boolean = overrides?.get(dateKey) ?: isLatest
 
 /** 按本地日期归组，日期倒序；组内保留原顺序（置顶优先、更新时间倒序）。 */
 private fun buildSessionDateGroups(sessions: List<ChatSession>): List<SessionDateGroup> {

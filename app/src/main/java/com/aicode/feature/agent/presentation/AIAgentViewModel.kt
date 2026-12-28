@@ -33,6 +33,7 @@ import com.aicode.feature.agent.presentation.browse.FileBrowseController
 import com.aicode.feature.agent.presentation.component.ChatExpansionState
 import com.aicode.feature.agent.presentation.component.PendingUploadAttachment
 import com.aicode.feature.agent.presentation.component.RewindOption
+import com.aicode.feature.agent.presentation.component.SessionDateGroupStore
 import com.aicode.feature.agent.presentation.external.ExternalSessionController
 import com.aicode.feature.agent.presentation.history.ChatHistoryCoordinator
 import com.aicode.feature.agent.presentation.input.AttachmentImportCoordinator
@@ -336,6 +337,9 @@ class AIAgentViewModel @Inject constructor(
 
     /** 侧栏可见性变化时整树刷新（AppNavigation 调用）。 */
     fun refreshBrowse() = fileBrowse.refreshBrowse()
+
+    /** 侧栏会话日期分组的手动展开状态（按工作区持久化）。 */
+    val sessionDateGroups = SessionDateGroupStore(context)
 
     /**
      * 当前会话完整信息（根会话与子会话通用；null 表示尚未解析出会话）。

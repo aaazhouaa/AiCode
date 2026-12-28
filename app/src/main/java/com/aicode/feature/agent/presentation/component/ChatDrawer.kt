@@ -117,6 +117,7 @@ private val DrawerPluginListMaxHeight = 240.dp
 fun ChatDrawerContent(
     workspaceGroups: List<WorkspaceSessionGroup>,
     sidebarPreferences: WorkspaceSidebarPreferences,
+    dateGroupOverrides: Map<String, Map<String, Boolean>>,
     currentWorkspaceRef: WorkspaceRef? = null,
     sessionsLoading: Boolean = false,
     externalSessionGroups: List<ExternalSessionGroup> = emptyList(),
@@ -132,6 +133,7 @@ fun ChatDrawerContent(
     onNewSessionInWorkspace: (WorkspaceSessionGroup) -> Unit,
     onWorkspaceDialog: (WorkspaceSidebarDialog) -> Unit,
     onWorkspacesCollapsedChange: (List<WorkspaceRef>, Boolean) -> Unit,
+    onDateGroupExpandedChange: (WorkspaceRef, String, Boolean) -> Unit,
     onWorkspaceOrderChange: (List<WorkspaceRef>) -> Unit,
     onDelete: (ChatSession) -> Unit,
     onDeleteSessions: ((Set<String>) -> Unit)? = null,
@@ -264,6 +266,7 @@ fun ChatDrawerContent(
                     state = SessionListTabState(
                         workspaceGroups = workspaceGroups,
                         sidebarPreferences = sidebarPreferences,
+                        dateGroupOverrides = dateGroupOverrides,
                         currentWorkspaceRef = currentWorkspaceRef,
                         sessionsLoading = sessionsLoading,
                         externalSessionGroups = externalSessionGroups,
@@ -284,6 +287,7 @@ fun ChatDrawerContent(
                         onNewSessionInWorkspace = onNewSessionInWorkspace,
                         onWorkspaceDialog = onWorkspaceDialog,
                         onWorkspacesCollapsedChange = onWorkspacesCollapsedChange,
+                        onDateGroupExpandedChange = onDateGroupExpandedChange,
                         onWorkspaceOrderChange = onWorkspaceOrderChange,
                         onLongClick = { menuSession = it },
                         onOpenSearchHit = onOpenSearchHit
