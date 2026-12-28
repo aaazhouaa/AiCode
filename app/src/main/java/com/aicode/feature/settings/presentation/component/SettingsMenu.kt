@@ -34,7 +34,6 @@ import compose.icons.feathericons.Cpu
 import compose.icons.feathericons.FileText
 import compose.icons.feathericons.Globe
 import compose.icons.feathericons.HardDrive
-import compose.icons.feathericons.Heart
 import compose.icons.feathericons.Image
 import compose.icons.feathericons.Info
 import compose.icons.feathericons.Lock
@@ -331,13 +330,6 @@ internal fun SettingsMenu(
                 iconKey = "settings.onboarding",
                 title = stringResource(R.string.settings_rerun_onboarding),
                 onClick = onRerunOnboarding
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Heart,
-                iconKey = "settings.sponsor",
-                title = stringResource(SettingsSection.Sponsor.titleRes),
-                onClick = { onOpen(SettingsSection.Sponsor) }
             )
             SettingsDivider()
             SettingsRow(

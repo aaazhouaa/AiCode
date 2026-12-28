@@ -82,7 +82,6 @@ val THEME_ICON_KEYS: Set<String> = STARTUP_THEME_ICON_KEYS + setOf(
     "settings.log",
     "settings.userGuide",
     "settings.onboarding",
-    "settings.sponsor",
     "settings.about"
 )
 

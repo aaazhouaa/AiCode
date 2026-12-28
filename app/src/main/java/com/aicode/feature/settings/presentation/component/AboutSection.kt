@@ -59,9 +59,7 @@ import com.aicode.core.ui.SettingsRow
 import com.aicode.core.ui.openUrl
 
 /**
- * 关于页：顶部应用信息、版本号（点击手动检查更新）、自动检查更新开关、更新通道、
- * GitHub 仓库、开源许可证、用户协议与隐私政策。检查更新逻辑与弹窗由全局 [SettingsViewModel]
- * 承载，本页只负责触发与展示设置项。
+ * 关于页：顶部应用信息卡，以及原项目地址、开源许可证、用户协议、隐私政策入口。
  */
 @Composable
 internal fun AboutSection() {
@@ -84,6 +82,12 @@ internal fun AboutSection() {
         AboutHeaderCard(appName = stringResource(R.string.app_name), appIcon = appIcon)
 
         SettingsGroup {
+            SettingsRow(
+                icon = FeatherIcons.Github,
+                title = stringResource(R.string.about_original_project),
+                onClick = { openUrl(context, ORIGINAL_PROJECT_URL) }
+            )
+            SettingsDivider()
             // 许可证
             SettingsRow(
                 icon = FeatherIcons.Book,
@@ -258,5 +262,6 @@ private fun loadAppIconBitmap(context: Context): ImageBitmap? {
 }
 
 private const val GITHUB_REPO_URL = "https://github.com/jieapi/aicode"
+private const val ORIGINAL_PROJECT_URL = "https://github.com/jieapi/AiCode.git"
 private const val LICENSE_URL = "https://github.com/jieapi/aicode/blob/main/LICENSE"
 private const val ICON_PX_DP = 48

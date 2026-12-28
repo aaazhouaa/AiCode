@@ -41,7 +41,6 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Storage(R.string.settings_storage),
     TokenStats(R.string.settings_token_stats_title),
     Backup(R.string.settings_backup),
-    Sponsor(R.string.settings_sponsor),
     About(R.string.settings_about)
 }
 

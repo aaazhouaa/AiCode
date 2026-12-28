@@ -54,7 +54,6 @@
     "settings.log": { "lightColor": "#92400E", "darkColor": "#FED7AA" },
     "settings.userGuide": { "lightColor": "#075985", "darkColor": "#89D5FF" },
     "settings.onboarding": { "lightColor": "#AD4E08", "darkColor": "#FFCB89" },
-    "settings.sponsor": { "lightColor": "#BE123C", "darkColor": "#FDA4AF" },
     "settings.about": { "lightColor": "#14705D", "darkColor": "#77DBC1" }
   },
   "iconColors": {

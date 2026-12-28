@@ -47,7 +47,7 @@
 
 - [整理聊天会话](/guide/session-management)、[清理存储空间](/guide/storage)（1.12.0 起）或[备份与还原](/guide/backup)。
 - 看到报错时，先查[常见错误提示](/guide/error-codes)；需要反馈，再[复制日志或崩溃报告](/guide/logs)。
-- [查看版本](/guide/about)、[赞助项目](/guide/sponsor)，或查看[用户协议](/terms)和[隐私政策](/privacy)。
+- [查看版本](/guide/about)，或查看[用户协议](/terms)和[隐私政策](/privacy)。
 
 ## 进阶教程
 

@@ -17,7 +17,6 @@ import com.aicode.core.ui.trimLatexBitmapMemoryCache
 import com.aicode.feature.editor.domain.lsp.LspCoordinator
 import com.aicode.feature.plugin.presentation.PluginWebViewCache
 import com.aicode.feature.plugin.presentation.PluginWebViewFactory
-import com.aicode.feature.settings.presentation.component.trimSponsorImageMemoryCache
 import com.aicode.feature.execution.domain.ExecutionBackendRegistry
 import com.aicode.feature.agent.presentation.run.ExecutionBackendSwitchCoordinator
 import com.aicode.feature.agent.domain.mcp.McpManager
@@ -387,7 +386,6 @@ class AIEditorApp : Application(), Configuration.Provider {
         PluginWebViewFactory.clearResourceCache()
         ThumbnailCache.trim(clearAll = lowMemoryPressure)
         trimLatexBitmapMemoryCache(clearAll = lowMemoryPressure)
-        trimSponsorImageMemoryCache(clearAll = lowMemoryPressure)
         if (lowMemoryPressure) {
             lspCoordinator.get().onLowMemory()
             FileLogger.i(TAG, "onTrimMemory level=$level, mem=${collectMemorySummary(this)}")
@@ -401,7 +399,6 @@ class AIEditorApp : Application(), Configuration.Provider {
         PluginWebViewFactory.clearResourceCache()
         ThumbnailCache.trim(clearAll = true)
         trimLatexBitmapMemoryCache(clearAll = true)
-        trimSponsorImageMemoryCache(clearAll = true)
         lspCoordinator.get().onLowMemory()
         FileLogger.i(TAG, "onLowMemory, mem=${collectMemorySummary(this)}")
     }

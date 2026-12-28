@@ -54,8 +54,6 @@ import com.aicode.feature.plugin.domain.InstalledPlugin
 import com.aicode.feature.execution.domain.DownloadedImageRecord
 import com.aicode.feature.settings.presentation.LogViewerUiState
 import com.aicode.feature.settings.presentation.SettingsLogViewer
-import com.aicode.feature.settings.presentation.SponsorUiState
-import com.aicode.feature.settings.presentation.SponsorViewModel
 import com.aicode.feature.settings.presentation.StorageViewModel
 import androidx.compose.runtime.getValue
 import com.aicode.core.ui.settingsPageBackground
@@ -78,11 +76,9 @@ internal data class SettingsTopBarState(
     val skills: List<SkillUiEntry>,
     val subAgents: List<SubAgentUiEntry>,
     val logViewerState: LogViewerUiState,
-    val sponsorState: SponsorUiState?,
     val sessionSelectAllEnabled: Boolean,
     val pluginLanguageTag: String,
     val storageViewModel: StorageViewModel?,
-    val sponsorViewModel: SponsorViewModel?,
     val viewModel: SettingsViewModel,
     val pluginController: PluginSettingsController,
     val logViewer: SettingsLogViewer,
@@ -513,23 +509,6 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                     tint = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(22.dp)
                                 )
-                            }
-                        }
-                        SettingsSection.Sponsor -> {
-                            IconButton(
-                                onClick = { sponsorViewModel?.refresh() },
-                                enabled = sponsorState?.isRefreshing != true
-                            ) {
-                                if (sponsorState?.isRefreshing == true) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(
-                                        FeatherIcons.RefreshCw,
-                                        contentDescription = stringResource(R.string.sponsor_refresh),
-                                        tint = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
                             }
                         }
                         SettingsSection.SessionManagement -> {

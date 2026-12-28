@@ -36,7 +36,6 @@ import com.aicode.feature.settings.presentation.LogViewerUiState
 import com.aicode.feature.settings.presentation.SettingsLogViewer
 import com.aicode.feature.settings.presentation.SkillSaveState
 import com.aicode.feature.settings.presentation.SubAgentSaveState
-import com.aicode.feature.settings.presentation.SponsorViewModel
 import com.aicode.feature.settings.presentation.StorageViewModel
 import com.aicode.core.workspace.model.Workspace
 import androidx.compose.runtime.getValue
@@ -232,9 +231,6 @@ internal fun SettingsSectionContent(
                         // 它的构造即触发一次全盘统计，不能提到 SettingsScreen 顶层（那样每次进设置页都会扫盘）。
                         val storageViewModel: com.aicode.feature.settings.presentation.StorageViewModel? =
                             if (current == SettingsSection.Storage) androidx.hilt.navigation.compose.hiltViewModel() else null
-                        val sponsorViewModel: com.aicode.feature.settings.presentation.SponsorViewModel? =
-                            if (current == SettingsSection.Sponsor) androidx.hilt.navigation.compose.hiltViewModel() else null
-                        val sponsorState = sponsorViewModel?.uiState?.collectAsStateWithLifecycle()?.value
                         val sessionManagementController: SessionManagementController? =
                             if (current == SettingsSection.SessionManagement || current == SettingsSection.SessionDetail) {
                                 androidx.hilt.navigation.compose
@@ -264,11 +260,9 @@ internal fun SettingsSectionContent(
                                         skills = skills,
                                         subAgents = subAgents,
                                         logViewerState = logViewerState,
-                                        sponsorState = sponsorState,
                                         sessionSelectAllEnabled = sessionSelectAllEnabled,
                                         pluginLanguageTag = pluginLanguageTag,
                                         storageViewModel = storageViewModel,
-                                        sponsorViewModel = sponsorViewModel,
                                         viewModel = viewModel,
                                         pluginController = pluginController,
                                         logViewer = logViewer,
@@ -343,8 +337,6 @@ internal fun SettingsSectionContent(
                                                 onDeletedNavigateBack = { section = SettingsSection.SessionManagement }
                                             )
                                         }
-                                    SettingsSection.Sponsor ->
-                                        sponsorViewModel?.let { SponsorSectionHost(viewModel = it) }
                                     SettingsSection.ProviderEditor,
                                     SettingsSection.SkillEditor,
                                     SettingsSection.SubAgentEditor,
