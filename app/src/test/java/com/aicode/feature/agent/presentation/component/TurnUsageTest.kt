@@ -101,6 +101,17 @@ class TurnUsageTest {
     }
 
     @Test
+    fun outputRateIsHiddenWhenGenerationWindowIsTooShortToBeMeaningful() {
+        // 上游把内容攒到最后一并下发：22.9k 输出 token 只有 26ms 的「生成窗口」，除出来的数字纯属噪声
+        val messages = listOf(
+            user("u1", 1_000),
+            assistant("a1", 2_000, input = 466_000, output = 22_900, generationWindow = 26)
+        )
+
+        assertNull(computeTurnUsage(messages, lastTurnFinished = true).getValue("a1").outputTokensPerSecond)
+    }
+
+    @Test
     fun outputRateIsUnavailableWhenNoCallHasPositiveOutputAndGenerationWindow() {
         val messages = listOf(
             user("u1", 1_000),

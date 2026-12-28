@@ -156,7 +156,12 @@ interface LlmCallRecordDao {
         model: String? = null
     ): Flow<List<ModelProviderCostStats>>
 
-    /** 周期整体汇总（无 GROUP BY，恒返回一行）。 */
+    /**
+     * 周期整体汇总（无 GROUP BY，恒返回一行）。
+     *
+     * 吞吐量只统计生成窗口 ≥ 500ms 的调用（与 MIN_GENERATION_WINDOW_MS 一致）：上游攒包一次性
+     * 下发时窗口只剩几毫秒，除出来的数字是噪声。
+     */
     @Query(
         """
         SELECT COUNT(*) AS calls,
@@ -168,8 +173,8 @@ interface LlmCallRecordDao {
                AVG(ttfbMillis) AS avgTtfbMillis,
                AVG(durationMillis) AS avgDurationMillis,
                SUM(retryCount) AS retryCount,
-               1000.0 * SUM(CASE WHEN kind = 'chat' AND status = 'success' AND outputTokens > 0 AND ttfbMillis IS NOT NULL AND durationMillis > ttfbMillis THEN outputTokens ELSE 0 END) /
-                   NULLIF(SUM(CASE WHEN kind = 'chat' AND status = 'success' AND outputTokens > 0 AND ttfbMillis IS NOT NULL AND durationMillis > ttfbMillis THEN durationMillis - ttfbMillis ELSE 0 END), 0)
+               1000.0 * SUM(CASE WHEN kind = 'chat' AND status = 'success' AND outputTokens > 0 AND ttfbMillis IS NOT NULL AND durationMillis - ttfbMillis >= 500 THEN outputTokens ELSE 0 END) /
+                   NULLIF(SUM(CASE WHEN kind = 'chat' AND status = 'success' AND outputTokens > 0 AND ttfbMillis IS NOT NULL AND durationMillis - ttfbMillis >= 500 THEN durationMillis - ttfbMillis ELSE 0 END), 0)
                    AS outputTokensPerSecond
         FROM llm_call_records
         WHERE createdAt >= :start

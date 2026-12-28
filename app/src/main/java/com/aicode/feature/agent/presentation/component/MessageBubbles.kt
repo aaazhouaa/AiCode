@@ -65,6 +65,7 @@ import com.aicode.core.ui.MarkdownContent
 import com.aicode.core.ui.MarkdownRenderCache
 import com.aicode.core.ui.formatTokenCount
 import com.aicode.feature.agent.domain.model.AgentUIMessage
+import com.aicode.feature.agent.domain.model.MIN_GENERATION_WINDOW_MS
 import com.aicode.feature.agent.domain.model.TodoItem
 import com.aicode.feature.agent.presentation.hasVisibleContent
 import com.aicode.feature.agent.domain.model.MessageRole
@@ -172,7 +173,7 @@ internal fun computeTurnUsage(
     turn.endMessage.id to turn.assistantMessages.let { calls ->
         val outputCalls = calls.filter { it.outputTokens > 0 }
         val hasCompleteTiming = outputCalls.isNotEmpty() && outputCalls.all {
-            (it.generationWindowMillis ?: 0) > 0
+            (it.generationWindowMillis ?: 0) >= MIN_GENERATION_WINDOW_MS
         }
         val generationWindowMillis = outputCalls.sumOf { it.generationWindowMillis?.toLong() ?: 0L }
         val totalOutputTokens = calls.sumOf { it.outputTokens }

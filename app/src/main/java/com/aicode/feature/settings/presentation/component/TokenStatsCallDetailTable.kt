@@ -25,6 +25,7 @@ import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.core.ui.formatTokenCount
 import com.aicode.core.util.formatCostUsd
+import com.aicode.feature.agent.domain.model.MIN_GENERATION_WINDOW_MS
 import com.aicode.feature.agent.domain.model.RecentCallRecord
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -36,7 +37,9 @@ private fun RecentCallRecord.outputTokensPerSecond(): Double? {
     val ttfb = ttfbMillis ?: return null
     val duration = durationMillis ?: return null
     val generationMillis = duration - ttfb
-    if (kind != "chat" || status != "success" || outputTokens <= 0 || generationMillis <= 0) return null
+    if (kind != "chat" || status != "success" || outputTokens <= 0 ||
+        generationMillis < MIN_GENERATION_WINDOW_MS
+    ) return null
     return outputTokens * 1000.0 / generationMillis
 }
 
