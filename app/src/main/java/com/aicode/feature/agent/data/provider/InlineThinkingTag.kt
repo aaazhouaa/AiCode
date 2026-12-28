@@ -4,10 +4,10 @@ package com.aicode.feature.agent.data.provider
  * 兜底识别上游误写进正文通道的 `<thinking>` / `<think>` 文本标签。
  *
  * 正常渠道的思考走 `reasoning_content` 等独立字段，由各适配器经 `ReasoningDelta` 上抛；
- * 但中转网关、或历史被这类文本标签污染后的模型模仿，会把思考连同标签直接写进 `content`。
- * 这里只认正文开头（可带前导空白）的思考标签：命中后标签内文本归入思考，闭合标签之后
- * 仍作正文；整段流结束仍未闭合时，标签后的文本全部归入思考。正文其它位置出现的标签
- * 不受影响，避免误伤引用该字面量的回答。
+ * 但中转网关、或历史被这类文本标签污染后的模型模仿，会把思考连同标签直接写进 `content`，
+ * 而且不一定出现在正文开头——常见形态是正文之后又冒出一整段 `</thinking></thinking>…`。
+ * 因此这里按整段扫描：开标签到配对闭标签之间的文本归入思考，没有配对开标签的孤立闭标签
+ * 直接丢弃，其余仍作正文；整条流结束仍未闭合时，标签之后的文本全部归入思考。
  */
 internal sealed interface InlineThinkingPart {
     data class Reasoning(val text: String) : InlineThinkingPart
@@ -20,150 +20,150 @@ internal data class InlineThinkingSplit(val reasoning: String, val content: Stri
 private val OPEN_TAGS = listOf("<thinking>", "<think>")
 private val CLOSE_TAGS = listOf("</thinking>", "</think>")
 
-/** 最长的闭合标签 "</thinking>" 的长度，流式解析用它决定尾部需要扣住多少字符。 */
-private const val MAX_CLOSE_TAG_LEN = 11
+private val ALL_TAGS = OPEN_TAGS + CLOSE_TAGS
+
+/** 最长标签（`</thinking>`）的长度：流式解析用它决定尾部要扣住多少字符，跨 chunk 的标签才不会被切坏。 */
+private val MAX_TAG_LEN = ALL_TAGS.maxOf { it.length }
+
+private class TagHit(val index: Int, val len: Int, val open: Boolean)
 
 /**
- * 整段文本版本（非流式响应、回传历史清洗）：正文不以思考标签开头时返回 null，调用方原样保留。
+ * 整段文本版本（非流式响应、回传历史清洗）：全文没有任何思考标签时返回 null，调用方原样保留。
  */
 internal fun splitInlineThinking(text: String): InlineThinkingSplit? {
-    if (text.isEmpty()) return null
-    val start = text.indexOfFirst { !it.isWhitespace() }
-    if (start < 0) return null
-    val openLen = OPEN_TAGS.firstOrNull { startsWithTag(text, start, it) }?.length ?: return null
-    val body = text.substring(start + openLen)
-    val close = findCloseTag(body)
-    return if (close == null) {
-        InlineThinkingSplit(reasoning = body, content = "")
-    } else {
-        InlineThinkingSplit(
-            reasoning = body.substring(0, close.first),
-            content = body.substring(close.first + close.second)
-        )
+    val reasoning = StringBuilder()
+    val content = StringBuilder()
+    var thinking = false
+    var found = false
+    var index = 0
+    while (true) {
+        val hit = findTag(text, index) ?: break
+        found = true
+        val head = text.substring(index, hit.index)
+        if (thinking) reasoning.append(head) else appendContent(content, head)
+        // 闭标签只有在思考段里才有配对语义；正文里孤立的闭标签直接丢掉
+        thinking = hit.open
+        index = hit.index + hit.len
     }
+    if (!found) return null
+    if (index < text.length) {
+        val rest = text.substring(index)
+        if (thinking) reasoning.append(rest) else appendContent(content, rest)
+    }
+    return InlineThinkingSplit(reasoning.toString(), content.toString())
 }
 
 /**
  * 流式版本：按增量喂入正文，吐出应归入思考或正文的片段；流结束时必须调用 [finish] 收尾。
- * 状态跨 chunk 保持，开头标签与闭合标签被拆在两个 chunk 里也能正确识别。
+ * 状态跨 chunk 保持：标签被切在相邻 chunk 里也能正确识别，正文之后再次出现的标签同样会
+ * 重新进入思考段，不会像「只看开头」那样一旦判定为正文就彻底失效。
  */
 internal class InlineThinkingFilter {
-    private enum class State { UNDECIDED, THINKING, CONTENT }
-
-    private var state = State.UNDECIDED
     private val pending = StringBuilder()
+    private var thinking = false
+
+    /** 是否已经吐出过非空正文；未吐出前标签前的换行/空白不单独上抛。 */
+    private var contentStarted = false
 
     fun feed(text: String): List<InlineThinkingPart> {
         if (text.isEmpty()) return emptyList()
+        pending.append(text)
         val out = ArrayList<InlineThinkingPart>(2)
-        when (state) {
-            State.CONTENT -> out.add(InlineThinkingPart.Content(text))
-            State.UNDECIDED -> {
-                pending.append(text)
-                resolveUndecided(out)
-            }
-            State.THINKING -> {
-                pending.append(text)
-                drainThinking(out)
-            }
+        while (true) {
+            val hit = findTag(pending) ?: break
+            val head = pending.substring(0, hit.index)
+            if (thinking) emitReasoning(out, head) else emitContent(out, head)
+            pending.delete(0, hit.index + hit.len)
+            thinking = hit.open
         }
+        flushPending(out)
         return out
     }
 
     fun finish(): List<InlineThinkingPart> {
         val out = ArrayList<InlineThinkingPart>(1)
-        when (state) {
-            State.UNDECIDED -> if (pending.isNotEmpty()) {
-                out.add(InlineThinkingPart.Content(pending.toString()))
-                pending.setLength(0)
-            }
-            State.THINKING -> if (pending.isNotEmpty()) {
-                out.add(InlineThinkingPart.Reasoning(pending.toString()))
-                pending.setLength(0)
-            }
-            State.CONTENT -> Unit
-        }
+        // 流结束时被截断的半截标签没有语义，直接丢掉；其余按当前状态收尾
+        val keep = pending.length - partialTagSuffixLen(pending)
+        val text = if (keep > 0) pending.substring(0, keep) else ""
+        pending.setLength(0)
+        if (text.isEmpty()) return out
+        if (thinking) emitReasoning(out, text) else emitContent(out, text)
         return out
     }
 
-    private fun resolveUndecided(out: MutableList<InlineThinkingPart>) {
-        val start = pending.indexOfFirst { !it.isWhitespace() }
-        // 全是空白时还判断不了后面是否跟思考标签，继续等
+    private fun flushPending(out: MutableList<InlineThinkingPart>) {
+        val safeLen = pending.length - partialTagSuffixLen(pending)
+        if (safeLen <= 0) return
+        val text = pending.substring(0, safeLen)
+        // 还没出现过正文时，纯空白前缀先留着，等下一段判断后面是否跟思考标签
+        if (!thinking && !contentStarted && text.isBlank()) return
+        pending.delete(0, safeLen)
+        if (thinking) emitReasoning(out, text) else emitContent(out, text)
+    }
+
+    private fun emitReasoning(out: MutableList<InlineThinkingPart>, text: String) {
+        if (text.isNotEmpty()) out.add(InlineThinkingPart.Reasoning(text))
+    }
+
+    private fun emitContent(out: MutableList<InlineThinkingPart>, text: String) {
+        if (text.isEmpty()) return
+        if (contentStarted) {
+            out.add(InlineThinkingPart.Content(text))
+            return
+        }
+        val start = text.indexOfFirst { !it.isWhitespace() }
         if (start < 0) return
-        val openLen = OPEN_TAGS.firstOrNull { startsWithTag(pending, start, it) }?.length
-        if (openLen != null) {
-            pending.delete(0, start + openLen)
-            state = State.THINKING
-            drainThinking(out)
-            return
-        }
-        if (isOpenTagPrefix(pending, start)) return
-        state = State.CONTENT
-        out.add(InlineThinkingPart.Content(pending.toString()))
-        pending.setLength(0)
-    }
-
-    private fun drainThinking(out: MutableList<InlineThinkingPart>) {
-        val close = findCloseTag(pending)
-        if (close != null) {
-            if (close.first > 0) out.add(InlineThinkingPart.Reasoning(pending.substring(0, close.first)))
-            pending.delete(0, close.first + close.second)
-            state = State.CONTENT
-            if (pending.isNotEmpty()) {
-                out.add(InlineThinkingPart.Content(pending.toString()))
-                pending.setLength(0)
-            }
-            return
-        }
-        // 尾部可能是被 chunk 截断的闭合标签，先扣住最后 MAX_CLOSE_TAG_LEN-1 个字符
-        val safeLen = pending.length - (MAX_CLOSE_TAG_LEN - 1)
-        if (safeLen > 0) {
-            out.add(InlineThinkingPart.Reasoning(pending.substring(0, safeLen)))
-            pending.delete(0, safeLen)
-        }
+        contentStarted = true
+        out.add(InlineThinkingPart.Content(text.substring(start)))
     }
 }
 
-private fun startsWithTag(text: CharSequence, offset: Int, tag: String): Boolean {
-    if (offset + tag.length > text.length) return false
-    for (i in tag.indices) {
-        if (text[offset + i].lowercaseChar() != tag[i]) return false
+/** 追加正文；正文还没开始时丢掉开头的空白（标签之后模型常留空行）。 */
+private fun appendContent(target: StringBuilder, text: String) {
+    if (text.isEmpty()) return
+    if (target.isNotEmpty()) {
+        target.append(text)
+        return
     }
-    return true
+    val start = text.indexOfFirst { !it.isWhitespace() }
+    if (start >= 0) target.append(text, start, text.length)
 }
 
-/** 从 [offset] 起的内容是否还可能是某个开头标签的前缀（尚未完整、也没有失配）。 */
-private fun isOpenTagPrefix(text: CharSequence, offset: Int): Boolean {
-    val len = text.length - offset
-    if (len == 0) return false
-    return OPEN_TAGS.any { tag ->
-        len < tag.length && (0 until len).all { i -> tag[i] == text[offset + i].lowercaseChar() }
-    }
+/** 找 [from] 之后最早的思考标签；同一位置优先更长的那个。没有则返回 null。 */
+private fun findTag(text: CharSequence, from: Int = 0): TagHit? {
+    var best = earliestTag(text, OPEN_TAGS, from, open = true, current = null)
+    best = earliestTag(text, CLOSE_TAGS, from, open = false, current = best)
+    return best
 }
 
-/** 找最早的闭合标签（同一位置优先更长的 `</thinking>`）；没有则返回 null。 */
-private fun findCloseTag(text: CharSequence): Pair<Int, Int>? {
-    var bestIndex = -1
-    var bestLen = 0
-    for (tag in CLOSE_TAGS) {
-        val index = indexOfTag(text, tag)
+private fun earliestTag(text: CharSequence, tags: List<String>, from: Int, open: Boolean, current: TagHit?): TagHit? {
+    var best = current
+    for (tag in tags) {
+        val index = indexOfTag(text, tag, from)
         if (index < 0) continue
-        if (bestIndex < 0 || index < bestIndex || (index == bestIndex && tag.length > bestLen)) {
-            bestIndex = index
-            bestLen = tag.length
+        if (best == null || index < best.index || (index == best.index && tag.length > best.len)) {
+            best = TagHit(index, tag.length, open)
         }
     }
-    return if (bestIndex >= 0) bestIndex to bestLen else null
+    return best
 }
 
-private fun indexOfTag(text: CharSequence, tag: String): Int {
-    val last = text.length - tag.length
-    if (last < 0) return -1
-    outer@ for (start in 0..last) {
-        for (i in tag.indices) {
-            if (text[start + i].lowercaseChar() != tag[i]) continue@outer
+/** 尾部可能是被 chunk 截断的标签，返回必须扣住的字符数（0 表示尾部可以安全上抛）。 */
+private fun partialTagSuffixLen(text: CharSequence): Int {
+    val max = minOf(text.length, MAX_TAG_LEN - 1)
+    for (len in max downTo 1) {
+        val offset = text.length - len
+        if (ALL_TAGS.any { tag -> len < tag.length && tag.regionMatches(0, text, offset, len, ignoreCase = true) }) {
+            return len
         }
-        return start
+    }
+    return 0
+}
+
+private fun indexOfTag(text: CharSequence, tag: String, from: Int): Int {
+    val last = text.length - tag.length
+    for (start in from.coerceAtLeast(0)..last) {
+        if (tag.regionMatches(0, text, start, tag.length, ignoreCase = true)) return start
     }
     return -1
 }

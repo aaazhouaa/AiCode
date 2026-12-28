@@ -528,8 +528,9 @@ class ResponsesStreamAccumulatorTest {
     fun unclosed_inline_thinking_tag_routes_rest_to_reasoning() {
         val acc = ResponsesStreamAccumulator()
 
-        acc.accept(event("{'type':'response.output_text.delta','delta':'<thinking>只有思考'}"))
-        val parts = acc.accept(terminalEvent(ResponsesEvent.COMPLETED, "completed"))
+        // 思考增量不再等到收尾才吐：首包就能判定开标签，后续文本边到边发给 UI
+        val parts = acc.accept(event("{'type':'response.output_text.delta','delta':'<thinking>只有思考'}")) +
+            acc.accept(terminalEvent(ResponsesEvent.COMPLETED, "completed"))
 
         assertEquals(listOf("只有思考"), parts.filterIsInstance<ResponsesDelta.Reasoning>().map { it.text })
         val response = acc.toResponse()

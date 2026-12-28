@@ -32,7 +32,7 @@ class InlineThinkingTagTest {
             splitInlineThinking("<thinking>先想一下</thinking>答案")
         )
         assertEquals(
-            InlineThinkingSplit("先想一下", "\n\n答案"),
+            InlineThinkingSplit("先想一下", "答案"),
             splitInlineThinking("  \n<think>先想一下</think>\n\n答案")
         )
     }
@@ -43,11 +43,27 @@ class InlineThinkingTagTest {
     }
 
     @Test
-    fun split_noLeadingTag_returnsNull() {
+    fun split_noTagAtAll_returnsNull() {
         assertNull(splitInlineThinking("普通回复"))
-        assertNull(splitInlineThinking("提到 <thinking> 字面量"))
         assertNull(splitInlineThinking(""))
         assertNull(splitInlineThinking("   "))
+    }
+
+    @Test
+    fun split_tagInMiddle_splitsAndDropsTag() {
+        assertEquals(
+            InlineThinkingSplit("中间想", "前文后文"),
+            splitInlineThinking("前文<thinking>中间想</thinking>后文")
+        )
+    }
+
+    @Test
+    fun split_strayCloseTag_isDropped() {
+        assertEquals(InlineThinkingSplit("", "正文"), splitInlineThinking("正文</thinking>"))
+        assertEquals(
+            InlineThinkingSplit("", "正文结尾"),
+            splitInlineThinking("正文</thinking></thinking></thinking>结尾")
+        )
     }
 
     // ── 流式 ───────────────────────────────────────────────────────
@@ -96,9 +112,32 @@ class InlineThinkingTagTest {
     }
 
     @Test
-    fun stream_tagNotAtStart_staysContent() {
-        val (reasoning, content) = collect(listOf("先说一句 ", "<thinking>x</thinking>"))
+    fun stream_tagAfterContent_stillMovesToReasoning() {
+        val (reasoning, content) = collect(listOf("先说一句 ", "<thinking>x</thinking>", "后面"))
+        assertEquals("x", reasoning)
+        assertEquals("先说一句 后面", content)
+    }
+
+    @Test
+    fun stream_trailingCloseTagsAreDropped() {
+        val (reasoning, content) = collect(
+            listOf("编译已通过。", "我再运行单测", "</thinking>", "</thinking></thinking>", "。")
+        )
         assertEquals("", reasoning)
-        assertEquals("先说一句 <thinking>x</thinking>", content)
+        assertEquals("编译已通过。我再运行单测。", content)
+    }
+
+    @Test
+    fun stream_closeTagSplitAcrossChunks_isDropped() {
+        val (reasoning, content) = collect(listOf("正文", "</thin", "king>"))
+        assertEquals("", reasoning)
+        assertEquals("正文", content)
+    }
+
+    @Test
+    fun stream_truncatedTagAtEnd_isDiscarded() {
+        val (reasoning, content) = collect(listOf("正文", "</thin"))
+        assertEquals("", reasoning)
+        assertEquals("正文", content)
     }
 }
