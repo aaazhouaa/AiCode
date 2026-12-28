@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 internal fun convertToOpenAIMessages(model: String, messages: List<AgentMessage>): MutableList<OpenAIChatMessage> {
-    val raw = messages.map { message ->
+    val raw = messages.mapNotNull { message ->
         when (message) {
             is AgentMessage.UserMessage -> OpenAIChatMessage(
                 role = "user",
@@ -22,16 +22,22 @@ internal fun convertToOpenAIMessages(model: String, messages: List<AgentMessage>
                 val toolCalls = if (message.toolCalls.isNotEmpty()) {
                     message.toolCalls.map { convertToOpenAIToolCall(it) }
                 } else null
+                // 历史里被上游写进正文的 <thinking> 标签段：回传前剥离并归回思考字段，
+                // 否则模型看到这种格式会继续把思考写进正文。
+                val inline = splitInlineThinking(message.content)
+                val content = inline?.content ?: message.content
+                if (content.isBlank() && toolCalls == null) return@mapNotNull null
+                val reasoning = message.reasoning.ifEmpty { inline?.reasoning.orEmpty() }
                 // DeepSeek 思考模式要求 assistant 消息的 reasoning_content 字段必须存在
                 // （即使是空串也要带上），否则工具调用轮回传时 API 报 400。
                 val reasoningContent = if (model.contains("deepseek", ignoreCase = true)) {
-                    message.reasoning
+                    reasoning
                 } else {
-                    message.reasoning.ifEmpty { null }
+                    reasoning.ifEmpty { null }
                 }
                 OpenAIChatMessage(
                     role = "assistant",
-                    content = message.content,
+                    content = content,
                     tool_calls = toolCalls,
                     reasoning_content = reasoningContent
                 )

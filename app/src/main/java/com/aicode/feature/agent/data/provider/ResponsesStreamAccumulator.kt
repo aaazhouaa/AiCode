@@ -102,7 +102,17 @@ internal fun parseResponsesOutput(output: JsonArray?): ResponsesOutput {
             }
         }
     }
-    return ResponsesOutput(text.toString(), reasoning.toString(), toolCalls, images, thinkingBlocksSnapshot)
+
+    // 正文里混入 <thinking> 标签时（中转网关 / 历史污染后的模仿）把标签内文本改走思考通道。
+    val rawText = text.toString()
+    val inline = splitInlineThinking(rawText)
+    return ResponsesOutput(
+        text = inline?.content ?: rawText,
+        reasoning = if (inline != null) reasoning.toString() + inline.reasoning else reasoning.toString(),
+        toolCalls = toolCalls,
+        images = images,
+        thinkingBlocksJson = thinkingBlocksSnapshot
+    )
 }
 
 /** image_generation_call 的 `output_format` → MIME；缺省为官方默认 png。 */
@@ -168,6 +178,9 @@ internal class ResponsesStreamAccumulator {
     private val text = StringBuilder()
     private val reasoning = StringBuilder()
     private val budget = StreamBudget()
+    /** 正文增量过滤器：正文开头带 `<thinking>` 标签时把标签内文本归到思考通道。 */
+    private val textFilter = InlineThinkingFilter()
+    private var textDeltaReceived = false
     private var thinkingBlocksSnapshotJson: String? = null
     private val calls = LinkedHashMap<String, CallAcc>()
     /** 流中 output_item.done 里到达的图片，按 item id 去重。 */
@@ -185,29 +198,41 @@ internal class ResponsesStreamAccumulator {
     var terminated = false
         private set
 
-    /** 处理一个 SSE data 行解析出的事件对象，返回本次事件带来的增量文本（无则 null）。 */
-    fun accept(event: JsonObject): ResponsesDelta? {
+    /** 处理一个 SSE data 行解析出的事件对象，返回本次事件带来的增量（无则空列表）。 */
+    fun accept(event: JsonObject): List<ResponsesDelta> {
+        val out = ArrayList<ResponsesDelta>(2)
         when (event.str("type")) {
             ResponsesEvent.OUTPUT_TEXT_DELTA, ResponsesEvent.REFUSAL_DELTA -> {
                 val delta = event.str("delta").orEmpty()
-                if (delta.isEmpty()) return null
+                if (delta.isEmpty()) return out
                 budget.add(delta)
-                text.append(delta)
                 receivedContent = true
-                return ResponsesDelta.Text(delta)
+                textDeltaReceived = true
+                for (part in textFilter.feed(delta)) {
+                    when (part) {
+                        is InlineThinkingPart.Reasoning -> {
+                            reasoning.append(part.text)
+                            out.add(ResponsesDelta.Reasoning(part.text))
+                        }
+                        is InlineThinkingPart.Content -> {
+                            text.append(part.text)
+                            out.add(ResponsesDelta.Text(part.text))
+                        }
+                    }
+                }
             }
 
             ResponsesEvent.REASONING_TEXT_DELTA, ResponsesEvent.REASONING_SUMMARY_TEXT_DELTA -> {
                 val delta = event.str("delta").orEmpty()
-                if (delta.isEmpty()) return null
+                if (delta.isEmpty()) return out
                 budget.add(delta)
                 reasoning.append(delta)
                 receivedContent = true
-                return ResponsesDelta.Reasoning(delta)
+                out.add(ResponsesDelta.Reasoning(delta))
             }
 
             ResponsesEvent.OUTPUT_ITEM_ADDED, ResponsesEvent.OUTPUT_ITEM_DONE -> {
-                val item = event.obj("item") ?: return null
+                val item = event.obj("item") ?: return out
                 when (item.str("type")) {
                     ResponsesItem.FUNCTION_CALL -> {
                         val acc = calls.getOrPut(event.callKey()) { CallAcc() }
@@ -218,7 +243,7 @@ internal class ResponsesStreamAccumulator {
                             val first = acc.name.isEmpty()
                             acc.name = name
                             // 工具名先于参数到达：让 UI 提前把状态说具体（每个调用只推一次）
-                            if (first) return ResponsesDelta.ToolCallDeclared(name)
+                            if (first) out.add(ResponsesDelta.ToolCallDeclared(name))
                         }
                     }
                     ResponsesItem.REASONING -> {
@@ -244,7 +269,7 @@ internal class ResponsesStreamAccumulator {
 
             ResponsesEvent.FUNCTION_CALL_ARGS_DELTA -> {
                 val delta = event.str("delta").orEmpty()
-                if (delta.isEmpty()) return null
+                if (delta.isEmpty()) return out
                 budget.add(delta)
                 // 长工具参数流也属于「正在收到内容」，必须取消首字节超时。
                 receivedContent = true
@@ -253,7 +278,7 @@ internal class ResponsesStreamAccumulator {
 
             ResponsesEvent.FUNCTION_CALL_ARGS_DONE -> {
                 val full = event.str("arguments").orEmpty()
-                if (full.isEmpty()) return null
+                if (full.isEmpty()) return out
                 budget.add(full)
                 calls.getOrPut(event.callKey()) { CallAcc() }.args = StringBuilder(full)
             }
@@ -262,6 +287,7 @@ internal class ResponsesStreamAccumulator {
                 // 先置位：终止语义不能受 response 对象解析异常影响，否则调用方会继续读到流尾、误报断流。
                 terminated = true
                 absorbFinalResponse(event.obj("response"))
+                flushTextFilter(out)
             }
 
             ResponsesEvent.FAILED -> {
@@ -284,7 +310,23 @@ internal class ResponsesStreamAccumulator {
                 )
             }
         }
-        return null
+        return out
+    }
+
+    /** 流结束时把过滤器扣住的尾部（未闭合思考、被 chunk 截断的标签前缀）吐出。 */
+    private fun flushTextFilter(out: MutableList<ResponsesDelta>) {
+        for (part in textFilter.finish()) {
+            when (part) {
+                is InlineThinkingPart.Reasoning -> {
+                    reasoning.append(part.text)
+                    out.add(ResponsesDelta.Reasoning(part.text))
+                }
+                is InlineThinkingPart.Content -> {
+                    text.append(part.text)
+                    out.add(ResponsesDelta.Text(part.text))
+                }
+            }
+        }
     }
 
     fun toResponse(): AIResponse {
@@ -318,7 +360,9 @@ internal class ResponsesStreamAccumulator {
         usage = parseResponsesUsage(response.obj("usage"))
 
         val parsed = parseResponsesOutput(response.arr("output"))
-        if (text.isEmpty()) { budget.add(parsed.text); text.append(parsed.text) }
+        // 没收到过正文增量时才用终止事件里的完整 output 兜底；收到过增量（可能已被过滤器归入思考）
+        // 就不能再把原始文本追加回正文。
+        if (!textDeltaReceived) { budget.add(parsed.text); text.append(parsed.text) }
         if (reasoning.isEmpty()) { budget.add(parsed.reasoning); reasoning.append(parsed.reasoning) }
         if (thinkingBlocksSnapshotJson == null) thinkingBlocksSnapshotJson = parsed.thinkingBlocksJson
         finalCalls.clear()

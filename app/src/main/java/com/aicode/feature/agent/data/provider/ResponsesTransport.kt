@@ -219,7 +219,7 @@ internal suspend fun ProducerScope<AIStreamChunk>.streamViaResponses(
                             }
                             // 单个事件的字段类型异常不应废掉整条流，只跳过该事件；
                             // 但 StreamApiException（response.failed）与取消信号必须放行。
-                            val delta = try {
+                            val deltas = try {
                                 acc.accept(obj).also {
                                     if (acc.receivedContent) {
                                         firstContent.receivedContent()
@@ -232,27 +232,28 @@ internal suspend fun ProducerScope<AIStreamChunk>.streamViaResponses(
                                 throw e
                             } catch (e: Exception) {
                                 coroutineContext.ensureActive()
-                                null
+                                emptyList()
                             }
-                            when (delta) {
-                                is ResponsesDelta.Text -> {
-                                    firstContent.receivedContent()
-                                    onContent()
-                                    send(AIStreamChunk.TextDelta(delta.text))
+                            for (delta in deltas) {
+                                when (delta) {
+                                    is ResponsesDelta.Text -> {
+                                        firstContent.receivedContent()
+                                        onContent()
+                                        send(AIStreamChunk.TextDelta(delta.text))
+                                    }
+                                    // 思考增量仅用于 UI 展示，不计入正文；收到即说明连接已活，取消首字节超时。
+                                    is ResponsesDelta.Reasoning -> {
+                                        firstContent.receivedContent()
+                                        onContent()
+                                        send(AIStreamChunk.ReasoningDelta(delta.text))
+                                    }
+                                    // 工具名先于参数到达：通知 UI 提前把状态换成具体场景
+                                    is ResponsesDelta.ToolCallDeclared -> {
+                                        firstContent.receivedContent()
+                                        onContent()
+                                        send(AIStreamChunk.ToolCallDeclared(delta.name))
+                                    }
                                 }
-                                // 思考增量仅用于 UI 展示，不计入正文；收到即说明连接已活，取消首字节超时。
-                                is ResponsesDelta.Reasoning -> {
-                                    firstContent.receivedContent()
-                                    onContent()
-                                    send(AIStreamChunk.ReasoningDelta(delta.text))
-                                }
-                                // 工具名先于参数到达：通知 UI 提前把状态换成具体场景
-                                is ResponsesDelta.ToolCallDeclared -> {
-                                    firstContent.receivedContent()
-                                    onContent()
-                                    send(AIStreamChunk.ToolCallDeclared(delta.name))
-                                }
-                                null -> {}
                             }
                         }
                     } finally {
@@ -414,7 +415,7 @@ internal suspend fun ProducerScope<AIStreamChunk>.streamViaResponsesWebSocket(
                 socket.nextEvent(0L)
             }
             watchdog.touch()
-            val delta = try {
+            val deltas = try {
                 accumulator.accept(event)
             } catch (e: StreamApiException) {
                 if (e.code == "websocket_connection_limit_reached" && !contentReceived) {
@@ -489,11 +490,12 @@ internal suspend fun ProducerScope<AIStreamChunk>.streamViaResponsesWebSocket(
                 throw e
             }
             if (accumulator.receivedContent && !contentReceived) contentReceived = true
-            when (delta) {
-                is ResponsesDelta.Text -> send(AIStreamChunk.TextDelta(delta.text))
-                is ResponsesDelta.Reasoning -> send(AIStreamChunk.ReasoningDelta(delta.text))
-                is ResponsesDelta.ToolCallDeclared -> send(AIStreamChunk.ToolCallDeclared(delta.name))
-                null -> Unit
+            for (delta in deltas) {
+                when (delta) {
+                    is ResponsesDelta.Text -> send(AIStreamChunk.TextDelta(delta.text))
+                    is ResponsesDelta.Reasoning -> send(AIStreamChunk.ReasoningDelta(delta.text))
+                    is ResponsesDelta.ToolCallDeclared -> send(AIStreamChunk.ToolCallDeclared(delta.name))
+                }
             }
         }
         val response = accumulator.toResponse()

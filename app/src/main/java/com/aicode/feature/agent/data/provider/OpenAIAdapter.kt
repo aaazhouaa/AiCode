@@ -209,11 +209,14 @@ class OpenAIAdapter @Inject constructor(
 
         val message = response.choices.firstOrNull()?.message
         val finishReason = response.choices.firstOrNull()?.finish_reason
-        val content = message?.content.asTextContent()
+        val rawContent = message?.content.asTextContent()
+        val inlineThinking = splitInlineThinking(rawContent)
+        val content = inlineThinking?.content ?: rawContent
         val images = message?.images?.mapNotNull { it.toAgentImage() } ?: emptyList()
         val toolCalls = message?.tool_calls?.map { convertToToolCall(it) } ?: emptyList()
         val reasoning = message?.reasoning_content?.takeIf { it.isNotEmpty() }
             ?: message?.reasoning?.takeIf { it.isNotEmpty() }
+            ?: inlineThinking?.reasoning?.takeIf { it.isNotEmpty() }
         val usage = response.usage
 
         return AIResponse(content = content, toolCalls = toolCalls, stopReason = finishReason, reasoning = reasoning, inputTokens = usage?.prompt_tokens ?: 0, outputTokens = usage?.completion_tokens ?: 0, cachedInputTokens = usage?.prompt_tokens_details?.cached_tokens ?: 0, cacheCreationTokens = usage?.prompt_tokens_details?.cache_write_tokens ?: 0, images = images)
@@ -334,6 +337,8 @@ class OpenAIAdapter @Inject constructor(
                     withFirstContentTimeout(firstByteTimeoutMs) { firstContent ->
             val textBuilder = StringBuilder()
             val budget = StreamBudget()
+            // 正文里混入 <thinking> 标签时（中转网关 / 历史污染后的模仿）把标签内文本改走思考通道。
+            val inlineThinking = InlineThinkingFilter()
             // tool_call index -> 累积中的工具调用（保序）。
             val toolAccs = LinkedHashMap<Int, OpenAIToolAcc>()
             // 生图扩展：部分兼容服务在 delta.images 里整块返回图片（image_url 的 data URL）。
@@ -409,10 +414,17 @@ class OpenAIAdapter @Inject constructor(
                             delta.get("content")?.takeIf { !it.isJsonNull }?.asString?.let { c ->
                                 if (c.isNotEmpty()) {
                                     budget.add(c)
-                                    textBuilder.append(c)
                                     firstContent.receivedContent()
                                     onContent()
-                                    send(AIStreamChunk.TextDelta(c))
+                                    for (part in inlineThinking.feed(c)) {
+                                        when (part) {
+                                            is InlineThinkingPart.Reasoning -> send(AIStreamChunk.ReasoningDelta(part.text))
+                                            is InlineThinkingPart.Content -> {
+                                                textBuilder.append(part.text)
+                                                send(AIStreamChunk.TextDelta(part.text))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             // 思考过程增量：标准 OpenAI 走 reasoning_content，部分第三方兼容服务
@@ -476,6 +488,17 @@ class OpenAIAdapter @Inject constructor(
                 } finally {
                     idleWatchdog.cancel()
                     closeHandle?.dispose()
+                }
+            }
+
+            // 流结束时把过滤器扣住的尾部（未闭合思考、被 chunk 截断的标签前缀）吐出。
+            for (part in inlineThinking.finish()) {
+                when (part) {
+                    is InlineThinkingPart.Reasoning -> send(AIStreamChunk.ReasoningDelta(part.text))
+                    is InlineThinkingPart.Content -> {
+                        textBuilder.append(part.text)
+                        send(AIStreamChunk.TextDelta(part.text))
+                    }
                 }
             }
 

@@ -360,6 +360,26 @@ class ResponsesPayloadTest {
     }
 
     @Test
+    fun inlineThinkingTagInAssistantContent_isStrippedAndMovedToReasoningItem() {
+        val items = buildResponsesInput(
+            systemPrompt = "",
+            systemRole = "system",
+            messages = listOf(
+                AgentMessage.AssistantMessage(
+                    id = "a1",
+                    content = "<thinking>先想</thinking>最终回复"
+                )
+            ),
+            includeReasoningItems = true
+        )
+        assertEquals(2, items.size)
+        assertEquals(ResponsesItem.REASONING, items[0]["type"])
+        assertEquals("先想", parts(items[0]["content"])[0]["text"])
+        assertEquals("assistant", items[1]["role"])
+        assertEquals("最终回复", parts(items[1]["content"])[0]["text"])
+    }
+
+    @Test
     fun reasoning_is_not_sent_back_by_default() {
         // 官方路径：reasoning item 需 id / summary / encrypted_content，只有明文反而会被拒，因此不发
         val items = buildResponsesInput(

@@ -583,6 +583,20 @@ class StatefulAgentWorkflowTest {
     }
 
     @Test
+    fun reasoningOnlyResponseStillEmitsAssistantText() = runTest {
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returns flowOf(
+            AIStreamChunk.ReasoningDelta("只有思考"),
+            AIStreamChunk.Final(AIResponse(""))
+        )
+
+        val events = collectEvents()
+        val response = events.filterIsInstance<AgentEvent.AssistantText>().single()
+
+        assertEquals("", response.content)
+        assertEquals("只有思考", response.reasoning)
+    }
+
+    @Test
     fun accumulatorDoesNotMaterializeTextOrReasoningWithinTheThrottleWindow() = runTest {
         var now = 1_000L
         every { SystemClock.elapsedRealtime() } answers { now }

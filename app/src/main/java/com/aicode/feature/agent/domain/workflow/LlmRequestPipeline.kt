@@ -246,7 +246,9 @@ class LlmRequestPipeline @Inject constructor(
                     aiResponse
                 }
 
-                if (aiResponse.content.isNotBlank() || aiResponse.toolCalls.isNotEmpty() || attachments.isNotEmpty()) {
+                // 只有思考没有正文（如未闭合的 <thinking> 标签被整段归入思考）也要落库，
+                // 否则流式内容在收尾时被清掉，用户什么都看不到。
+                if (aiResponse.content.isNotBlank() || aiResponse.toolCalls.isNotEmpty() || attachments.isNotEmpty() || stream.reasoning.isNotEmpty()) {
                     val persisted = CompletableDeferred<Unit>()
                     sendEvent(
                         AgentEvent.AssistantText(

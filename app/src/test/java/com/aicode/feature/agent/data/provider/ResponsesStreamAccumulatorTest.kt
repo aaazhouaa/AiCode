@@ -2,6 +2,7 @@ package com.aicode.feature.agent.data.provider
 
 import com.aicode.feature.agent.data.remote.openai.ResponsesEvent
 import com.aicode.feature.agent.data.remote.openai.ResponsesItem
+import com.aicode.feature.agent.data.remote.openai.ResponsesPart
 import com.aicode.feature.agent.domain.provider.StreamApiException
 import com.google.gson.JsonArray
 import com.google.gson.JsonNull
@@ -10,7 +11,6 @@ import com.google.gson.JsonParser
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -83,7 +83,7 @@ class ResponsesStreamAccumulatorTest {
     fun text_deltas_accumulate_and_completed_maps_to_stop() {
         val acc = ResponsesStreamAccumulator()
 
-        val first = acc.accept(event("{'type':'response.output_text.delta','delta':'Hello'}"))
+        val first = acc.accept(event("{'type':'response.output_text.delta','delta':'Hello'}")).single()
         assertEquals("Hello", (first as ResponsesDelta.Text).text)
         acc.accept(event("{'type':'response.output_text.delta','delta':' world'}"))
         assertFalse(acc.terminated)
@@ -105,7 +105,7 @@ class ResponsesStreamAccumulatorTest {
     fun reasoning_deltas_are_separate_from_content() {
         val acc = ResponsesStreamAccumulator()
 
-        val delta = acc.accept(event("{'type':'response.reasoning_text.delta','delta':'先看文件'}"))
+        val delta = acc.accept(event("{'type':'response.reasoning_text.delta','delta':'先看文件'}")).single()
         assertEquals("先看文件", (delta as ResponsesDelta.Reasoning).text)
         acc.accept(event("{'type':'response.output_text.delta','delta':'结论'}"))
         acc.accept(terminalEvent(ResponsesEvent.COMPLETED, "completed"))
@@ -118,9 +118,9 @@ class ResponsesStreamAccumulatorTest {
     @Test
     fun ignored_events_produce_no_delta() {
         val acc = ResponsesStreamAccumulator()
-        assertNull(acc.accept(event("{'type':'response.created'}")))
-        assertNull(acc.accept(event("{'type':'response.in_progress'}")))
-        assertNull(acc.accept(event("{'type':'response.output_text.done','text':'Hello'}")))
+        assertTrue(acc.accept(event("{'type':'response.created'}")).isEmpty())
+        assertTrue(acc.accept(event("{'type':'response.in_progress'}")).isEmpty())
+        assertTrue(acc.accept(event("{'type':'response.output_text.done','text':'Hello'}")).isEmpty())
         assertFalse(acc.terminated)
     }
 
@@ -129,21 +129,21 @@ class ResponsesStreamAccumulatorTest {
         val acc = ResponsesStreamAccumulator()
 
         // 工具名先到：UI 靠它把「正在思考」提前换成「正在读取文件」
-        val declared = acc.accept(itemEvent(ResponsesEvent.OUTPUT_ITEM_ADDED, 0, functionCallItem("c1", "readFile")))
+        val declared = acc.accept(itemEvent(ResponsesEvent.OUTPUT_ITEM_ADDED, 0, functionCallItem("c1", "readFile"))).single()
         assertEquals("readFile", (declared as ResponsesDelta.ToolCallDeclared).name)
 
         // 参数片段不产生声明
-        assertNull(acc.accept(argsDelta(0, "{\"path\":")))
-        assertNull(acc.accept(argsDelta(0, "\"a.txt\"}")))
+        assertTrue(acc.accept(argsDelta(0, "{\"path\":")).isEmpty())
+        assertTrue(acc.accept(argsDelta(0, "\"a.txt\"}")).isEmpty())
         // 同一个调用不重复播报：item.done 也带名字（它还会用完整参数覆盖累积值，见下）
-        assertNull(
+        assertTrue(
             acc.accept(
                 itemEvent(
                     ResponsesEvent.OUTPUT_ITEM_DONE,
                     0,
                     functionCallItem("c1", "readFile", "{\"path\":\"a.txt\"}")
                 )
-            )
+            ).isEmpty()
         )
 
         // 声明归声明：参数仍要完整聚合、工具调用不能被吞掉
@@ -346,7 +346,7 @@ class ResponsesStreamAccumulatorTest {
     fun reasoning_summary_delta_is_treated_as_reasoning() {
         val acc = ResponsesStreamAccumulator()
 
-        val delta = acc.accept(event("{'type':'response.reasoning_summary_text.delta','delta':'摘要思考'}"))
+        val delta = acc.accept(event("{'type':'response.reasoning_summary_text.delta','delta':'摘要思考'}")).single()
 
         assertEquals("摘要思考", (delta as ResponsesDelta.Reasoning).text)
         acc.accept(terminalEvent(ResponsesEvent.COMPLETED, "completed"))
@@ -506,5 +506,55 @@ class ResponsesStreamAccumulatorTest {
         val response = acc.toResponse()
         assertEquals(1, response.images.size)
         assertEquals("QUJDRA==", response.images.single().base64Data)
+    }
+
+    @Test
+    fun inline_thinking_tag_in_output_text_is_routed_to_reasoning() {
+        val acc = ResponsesStreamAccumulator()
+
+        val parts = acc.accept(event("{'type':'response.output_text.delta','delta':'<thinking>先想'}")) +
+            acc.accept(event("{'type':'response.output_text.delta','delta':'</thinking>答'}")) +
+            acc.accept(event("{'type':'response.output_text.delta','delta':'案'}"))
+        assertEquals(listOf("先想"), parts.filterIsInstance<ResponsesDelta.Reasoning>().map { it.text })
+        assertEquals(listOf("答", "案"), parts.filterIsInstance<ResponsesDelta.Text>().map { it.text })
+        acc.accept(terminalEvent(ResponsesEvent.COMPLETED, "completed"))
+
+        val response = acc.toResponse()
+        assertEquals("答案", response.content)
+        assertEquals("先想", response.reasoning)
+    }
+
+    @Test
+    fun unclosed_inline_thinking_tag_routes_rest_to_reasoning() {
+        val acc = ResponsesStreamAccumulator()
+
+        acc.accept(event("{'type':'response.output_text.delta','delta':'<thinking>只有思考'}"))
+        val parts = acc.accept(terminalEvent(ResponsesEvent.COMPLETED, "completed"))
+
+        assertEquals(listOf("只有思考"), parts.filterIsInstance<ResponsesDelta.Reasoning>().map { it.text })
+        val response = acc.toResponse()
+        assertEquals("", response.content)
+        assertEquals("只有思考", response.reasoning)
+    }
+
+    @Test
+    fun terminal_output_backfill_splits_inline_thinking_tag() {
+        val acc = ResponsesStreamAccumulator()
+        val message = JsonObject().apply {
+            addProperty("type", ResponsesItem.MESSAGE)
+            add("content", JsonArray().apply {
+                add(JsonObject().apply {
+                    addProperty("type", ResponsesPart.OUTPUT_TEXT)
+                    addProperty("text", "<thinking>先想</thinking>答案")
+                })
+            })
+        }
+        val output = JsonArray().apply { add(message) }
+
+        acc.accept(terminalEvent(ResponsesEvent.COMPLETED, "completed", output = output))
+
+        val response = acc.toResponse()
+        assertEquals("答案", response.content)
+        assertEquals("先想", response.reasoning)
     }
 }

@@ -310,6 +310,19 @@ class OpenAIAdapterTest {
         assertEquals("QUJD", result.images.single().base64Data)
     }
 
+    @Test
+    fun complete_splitsInlineThinkingTagFromContent() = runTest {
+        val api = api()
+        coEvery { api.createChatCompletion(any(), any(), any(), any()) } returns response(
+            content = "<thinking>先想</thinking>最终回复"
+        )
+
+        val result = adapter(api).apply { model = "deepseek-v4-pro" }.complete("", emptyList())
+
+        assertEquals("最终回复", result.content)
+        assertEquals("先想", result.reasoning)
+    }
+
     // ── Chat Completions：历史消息清洗 ─────────────────────────────────
 
     @Test
@@ -338,6 +351,44 @@ class OpenAIAdapterTest {
         val toolMsg = msgs.first { it.role == "tool" }
         assertEquals("call_1", toolMsg.tool_call_id)
         assertEquals("内容", toolMsg.content)
+    }
+
+    @Test
+    fun complete_stripsInlineThinkingTagFromHistoryContent() = runTest {
+        val api = api()
+        val reqSlot = slot<ChatCompletionRequest>()
+        coEvery { api.createChatCompletion(any(), any(), any(), capture(reqSlot)) } returns response()
+
+        adapter(api).apply { model = "deepseek-v4-pro" }.complete(
+            "",
+            listOf(
+                AgentMessage.UserMessage(content = "继续"),
+                AgentMessage.AssistantMessage(content = "<thinking>上一轮思考</thinking>上一轮回答"),
+                AgentMessage.UserMessage(content = "下一问")
+            )
+        )
+
+        val assistant = reqSlot.captured.messages.first { it.role == "assistant" }
+        assertEquals("上一轮回答", assistant.content)
+        assertEquals("上一轮思考", assistant.reasoning_content)
+    }
+
+    @Test
+    fun complete_skipsAssistantTurnLeftEmptyAfterStrippingInlineThinking() = runTest {
+        val api = api()
+        val reqSlot = slot<ChatCompletionRequest>()
+        coEvery { api.createChatCompletion(any(), any(), any(), capture(reqSlot)) } returns response()
+
+        adapter(api).apply { model = "deepseek-v4-pro" }.complete(
+            "",
+            listOf(
+                AgentMessage.UserMessage(content = "继续"),
+                AgentMessage.AssistantMessage(content = "<thinking>只有思考</thinking>"),
+                AgentMessage.UserMessage(content = "下一问")
+            )
+        )
+
+        assertTrue(reqSlot.captured.messages.none { it.role == "assistant" })
     }
 
     @Test
@@ -514,6 +565,51 @@ class OpenAIAdapterTest {
         assertTrue(!reqSlot.captured.containsKey("service_tier"))
     }
 
+    @Test
+    fun responsesComplete_splitsInlineThinkingTagFromOutputText() = runTest {
+        val api = api()
+        coEvery { api.createResponses(any(), any(), any(), any()) } returns com.google.gson.JsonObject().apply {
+            addProperty("status", "completed")
+            add("output", com.google.gson.JsonArray().apply {
+                add(com.google.gson.JsonObject().apply {
+                    addProperty("type", "message")
+                    add("content", com.google.gson.JsonArray().apply {
+                        add(com.google.gson.JsonObject().apply {
+                            addProperty("type", "output_text")
+                            addProperty("text", "<thinking>先想</thinking>最终回复")
+                        })
+                    })
+                })
+            })
+        }
+
+        val result = adapter(api).apply { useResponseApi = true }.complete("", emptyList())
+
+        assertEquals("最终回复", result.content)
+        assertEquals("先想", result.reasoning)
+    }
+
+    @Test
+    fun responsesStream_splitsInlineThinkingTagIntoReasoning() = runTest {
+        val api = api()
+        every { api.streamResponses(any(), any(), any(), any(), any()) } returns sseCall(
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"<thinking>先想\"}",
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"</thinking>答\"}",
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"案\"}",
+            "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"output\":[]}}"
+        )
+
+        val chunks = adapter(api).apply { useResponseApi = true }.completeStream("", emptyList()).toList()
+
+        val reasoning = chunks.filterIsInstance<AIStreamChunk.ReasoningDelta>().joinToString("") { it.text }
+        val text = chunks.filterIsInstance<AIStreamChunk.TextDelta>().joinToString("") { it.text }
+        assertEquals("先想", reasoning)
+        assertEquals("答案", text)
+        val final = chunks.filterIsInstance<AIStreamChunk.Final>().single()
+        assertEquals("答案", final.response.content)
+        assertEquals("先想", final.response.reasoning)
+    }
+
     // ── Chat Completions 流式 ─────────────────────────────────────────
 
     private fun sseCall(vararg lines: String): Call<ResponseBody> {
@@ -596,6 +692,43 @@ class OpenAIAdapterTest {
         assertEquals(12, final.response.inputTokens)
         assertEquals(6, final.response.outputTokens)
         assertEquals(4, final.response.cachedInputTokens)
+    }
+
+    @Test
+    fun streamChat_splitsInlineThinkingTagIntoReasoning() = runTest {
+        val api = api()
+        every { api.streamChatCompletion(any(), any(), any(), any(), any()) } returns sseCall(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"<thinking>先想\"},\"finish_reason\":null}]}",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"</thinking>答\"},\"finish_reason\":null}]}",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"案\"},\"finish_reason\":\"stop\"}]}",
+            "data: [DONE]"
+        )
+
+        val chunks = adapter(api).completeStream("", emptyList()).toList()
+
+        val reasoning = chunks.filterIsInstance<AIStreamChunk.ReasoningDelta>().joinToString("") { it.text }
+        val text = chunks.filterIsInstance<AIStreamChunk.TextDelta>().joinToString("") { it.text }
+        assertEquals("先想", reasoning)
+        assertEquals("答案", text)
+        val final = chunks.filterIsInstance<AIStreamChunk.Final>().single()
+        assertEquals("答案", final.response.content)
+    }
+
+    @Test
+    fun streamChat_unclosedThinkingTag_routesRestToReasoning() = runTest {
+        val api = api()
+        every { api.streamChatCompletion(any(), any(), any(), any(), any()) } returns sseCall(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"<thinking>只有思考\"},\"finish_reason\":\"stop\"}]}",
+            "data: [DONE]"
+        )
+
+        val chunks = adapter(api).completeStream("", emptyList()).toList()
+
+        val reasoning = chunks.filterIsInstance<AIStreamChunk.ReasoningDelta>().joinToString("") { it.text }
+        assertEquals("只有思考", reasoning)
+        assertTrue(chunks.filterIsInstance<AIStreamChunk.TextDelta>().isEmpty())
+        val final = chunks.filterIsInstance<AIStreamChunk.Final>().single()
+        assertEquals("", final.response.content)
     }
 
     @Test

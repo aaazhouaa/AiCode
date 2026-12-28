@@ -87,9 +87,14 @@ internal fun buildResponsesInput(
                     consumed[resultIndex] = true
                     call to (messages[resultIndex] as AgentMessage.ToolResultMessage)
                 }
+                // 历史里被上游写进正文的 <thinking> 标签段：回传前剥离并归回思考字段，
+                // 否则模型看到这种格式会继续把思考写进正文。
+                val inline = splitInlineThinking(message.content)
+                val content = inline?.content ?: message.content
+                val reasoning = message.reasoning.ifEmpty { inline?.reasoning.orEmpty() }
                 // 思考模式的服务要求上一轮的思考内容原样回传，缺了报 400：
                 // The `reasoning_text` in the thinking mode must be passed back to the API。
-                val hasBody = message.content.isNotBlank() || paired.isNotEmpty()
+                val hasBody = content.isNotBlank() || paired.isNotEmpty()
                 val encryptedReasoning = decodeResponsesEncryptedReasoning(message.thinkingBlocksJson)
                 if (hasBody) {
                     if (encryptedReasoning != null) {
@@ -103,19 +108,19 @@ internal fun buildResponsesInput(
                                 "content" to listOf(
                                     mapOf(
                                         "type" to ResponsesPart.REASONING_TEXT,
-                                        "text" to message.reasoning
+                                        "text" to reasoning
                                     )
                                 )
                             )
                         )
                     }
                 }
-                if (message.content.isNotBlank()) {
+                if (content.isNotBlank()) {
                     items.add(
                         mapOf(
                             "role" to "assistant",
                             "content" to listOf(
-                                mapOf("type" to ResponsesPart.OUTPUT_TEXT, "text" to message.content)
+                                mapOf("type" to ResponsesPart.OUTPUT_TEXT, "text" to content)
                             )
                         )
                     )
