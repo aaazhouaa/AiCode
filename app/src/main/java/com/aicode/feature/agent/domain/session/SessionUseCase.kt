@@ -54,7 +54,8 @@ class SessionUseCase @Inject constructor(
         providerId: String? = null,
         model: String? = null,
         reasoningEffort: String = ReasoningEffort.MEDIUM.name,
-        mode: AgentMode = AgentMode.BUILD
+        mode: AgentMode = AgentMode.BUILD,
+        modeBeforePlan: AgentMode? = null
     ): ChatSession {
         val now = System.currentTimeMillis()
         return ChatSession(
@@ -64,6 +65,7 @@ class SessionUseCase @Inject constructor(
             createdAt = now,
             updatedAt = now,
             mode = mode,
+            modeBeforePlan = modeBeforePlan,
             providerId = providerId,
             model = model,
             reasoningEffort = runCatching { ReasoningEffort.valueOf(reasoningEffort) }.getOrDefault(ReasoningEffort.MEDIUM)
@@ -76,8 +78,10 @@ class SessionUseCase @Inject constructor(
         providerId: String? = null,
         model: String? = null,
         reasoningEffort: String = ReasoningEffort.MEDIUM.name,
-        mode: AgentMode = AgentMode.BUILD
-    ): ChatSession = newSession(workspacePath, providerId, model, reasoningEffort, mode).copy(workspaceRef = workspaceRef)
+        mode: AgentMode = AgentMode.BUILD,
+        modeBeforePlan: AgentMode? = null
+    ): ChatSession = newSession(workspacePath, providerId, model, reasoningEffort, mode, modeBeforePlan)
+        .copy(workspaceRef = workspaceRef)
 
     fun getSessionsOfWorkspace(workspaceRef: WorkspaceRef) =
         chatSessionRepository.getAllSessionsByWorkspaceRef(workspaceRef.backendInstanceId, workspaceRef.workspaceId)
@@ -251,6 +255,11 @@ class SessionUseCase @Inject constructor(
     suspend fun updateMode(sessionId: String, mode: String): AgentMode? {
         val newMode = AgentMode.entries.firstOrNull { it.name == mode } ?: return null
         return chatSessionRepository.changeMode(sessionId, newMode)
+    }
+
+    /** 连同进入 PLAN 前的模式一起覆盖，用于复用空会话时继承上一个会话的模式。 */
+    suspend fun updateModeFields(sessionId: String, mode: AgentMode, modeBeforePlan: AgentMode?) {
+        chatSessionRepository.updateModeFields(sessionId, mode, modeBeforePlan)
     }
 
     suspend fun changeProviderModel(sessionId: String, providerId: String, model: String): ChatSession? =

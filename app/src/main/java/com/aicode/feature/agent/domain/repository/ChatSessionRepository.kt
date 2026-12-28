@@ -109,6 +109,8 @@ interface ChatSessionRepository {
     /** 返回变更前的模式；会话不存在或模式未变时返回 null。 */
     suspend fun changeMode(id: String, mode: AgentMode): AgentMode?
 
+    suspend fun updateModeFields(id: String, mode: AgentMode, modeBeforePlan: AgentMode?)
+
     suspend fun updateReasoningEffort(id: String, effort: String)
 
     suspend fun updateFastMode(id: String, enabled: Boolean)

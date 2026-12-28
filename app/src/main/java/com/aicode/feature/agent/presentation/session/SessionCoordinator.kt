@@ -436,7 +436,7 @@ class SessionCoordinator @Inject constructor(
             }
             val targetId = if (pendingNew != null) {
                 mcpManager.reconnectUnconnectedAsync()
-                val newId = createAndUpsertSession(ref, path)
+                val newId = createAndUpsertSession(ref, path, modeSource = recent, modelSource = recent)
                 observationEvents.sessionCreated(newId, source = "user", workspaceRef = ref)
                 newId
             } else {
@@ -448,17 +448,16 @@ class SessionCoordinator @Inject constructor(
                     recentSessionId = recent?.id,
                     emptyRecentSessionId = emptyRecentSessionId,
                     startupSessionMode = startupSessionMode
-                ) ?: createAndUpsertSession(ref, path, modeSource = recent)
+                ) ?: createAndUpsertSession(ref, path, modeSource = recent, modelSource = recent)
             }
             select(targetId)
             if (targetId == pendingSessionId) pending?.messageId?.let { host.revealMessage(targetId, it) }
-            // 显式固定了初始模式时，复用的空会话也要跟上，否则改完设置回到聊天页看到的仍是旧模式；
-            // 「记住上次选择」不动它：空会话自己的模式就是用户上次的选择。
+            // 显式固定了新会话模式时，复用的空会话只改模式；其余仍按「记住上次选择」不动它。
             if (targetId == emptyRecentSessionId) {
                 val explicit = generalSettingsRepository.explicitSessionMode()
-                val current = roots.firstOrNull { it.id == targetId }?.mode
-                if (explicit != null && current != null && current != explicit) {
-                    sessionUseCase.updateMode(targetId, explicit.name)
+                val current = roots.firstOrNull { it.id == targetId }
+                if (explicit != null && current != null && current.mode != explicit) {
+                    sessionUseCase.updateModeFields(targetId, explicit, current.modeBeforePlan)
                 }
             }
 
@@ -496,7 +495,7 @@ class SessionCoordinator @Inject constructor(
             }
     }
 
-    /** 新建会话；工作区里已有空会话时直接切过去复用（当前会话为空则优先），避免堆积空会话。 */
+    /** 新建会话：按「新会话默认模式」处理模式（显式选项直接套用，「记住上次选择」沿用当前会话的模式与模型）；工作区里已有空会话时直接切过去复用（当前会话为空则优先），避免堆积空会话。 */
     suspend fun newSession(host: Host) {
         host.leaveExternalSession()
         val focus = _workspaceFocus.value
@@ -516,12 +515,19 @@ class SessionCoordinator @Inject constructor(
                 .maxByOrNull { it.updatedAt }?.id
         }
         if (reusableId != null) {
-            // 复用的是工作区里另一个空会话时，把它切到当前会话的模式与模型，保持「新会话沿用上一个会话」的体验。
-            if (curId != null && reusableId != curId) {
-                sessionUseCase.getSessionById(curId)?.let { previous ->
-                    sessionUseCase.updateMode(reusableId, previous.mode.name)
-                    sessionUseCase.updateProviderModel(reusableId, previous.providerId, previous.model)
-                }
+            // 复用空会话也按「新会话默认模式」处理：显式选项只覆盖模式，其余与「记住上次选择」一样沿用当前会话。
+            val previous = curId?.takeIf { it != reusableId }?.let { sessionUseCase.getSessionById(it) }
+            val explicit = generalSettingsRepository.explicitSessionMode()
+            val reusable = sessionUseCase.getSessionById(reusableId)
+            val targetMode = explicit ?: previous?.mode
+            val targetBeforePlan = previous?.modeBeforePlan ?: reusable?.modeBeforePlan
+            if (reusable != null && targetMode != null &&
+                (reusable.mode != targetMode || reusable.modeBeforePlan != targetBeforePlan)
+            ) {
+                sessionUseCase.updateModeFields(reusableId, targetMode, targetBeforePlan)
+            }
+            if (previous != null) {
+                sessionUseCase.updateProviderModel(reusableId, previous.providerId, previous.model)
             }
             select(reusableId)
             return
@@ -765,7 +771,9 @@ class SessionCoordinator @Inject constructor(
     }
 
     /**
-     * 创建新会话并按「新会话默认模型」绑定 provider/model、按「新会话默认模式」设定初始模式；未设置默认模型时回退全局 active provider。
+     * 创建新会话：按「新会话默认模式」设定模式——显式选项（BUILD / PLAN / AUTO）只覆盖模式，
+     * 其余与「记住上次选择」一样沿用来源会话（当前/最近会话）的模型与进入 PLAN 前的模式；
+     * 没有来源会话时回退「新会话默认模型」与全局 active provider。
      * 所有新建会话的入口（冷启动、新建、删除兜底、ensureSession）都走这里。
      */
     private suspend fun createSession(
@@ -790,13 +798,15 @@ class SessionCoordinator @Inject constructor(
         } else {
             ReasoningEffort.MEDIUM.name
         }
+        val explicitMode = generalSettingsRepository.explicitSessionMode()
         return sessionUseCase.newSession(
             workspaceRef = workspaceRef,
             workspacePath = workspacePath,
             providerId = providerId,
             model = model,
             reasoningEffort = effort,
-            mode = modeSource?.mode ?: generalSettingsRepository.newSessionMode()
+            mode = explicitMode ?: modeSource?.mode ?: generalSettingsRepository.newSessionMode(),
+            modeBeforePlan = modeSource?.modeBeforePlan
         )
     }
 

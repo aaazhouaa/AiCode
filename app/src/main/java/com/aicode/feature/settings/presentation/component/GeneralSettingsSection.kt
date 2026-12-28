@@ -163,6 +163,7 @@ internal fun GeneralSettingsSection(
             SettingsRow(
                 icon = null,
                 title = stringResource(R.string.settings_default_session_mode),
+                subtitle = stringResource(R.string.settings_default_session_mode_desc),
                 onClick = { showDefaultSessionSheet = true },
                 trailing = {
                     Text(

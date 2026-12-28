@@ -49,7 +49,7 @@ internal const val MAX_SUBAGENT_MAX_RUNNING = 100
  * 「偏好设置」里的用户偏好。
  *
  * 包括：拉取模型成功后是否自动移除远端已不存在的本地模型（默认开启）、
- * 启动时进入新会话还是最近会话（默认新开会话）、新会话的初始模式（默认 BUILD，可选 PLAN / AUTO 或记住上次手动切换的模式）、
+ * 启动时进入新会话还是最近会话（默认新开会话）、新会话的初始模式（默认记住上次选择，沿用上一个会话的模式；可选 BUILD / PLAN / AUTO 固定每个新会话的模式）、
  * 首字 / 数据块间隔超时（秒）、
  * 网络请求的最大重试次数（默认 6）与重试退避的基础 / 最大延迟（默认 1 秒 / 10 秒）、回车发送、思考卡片是否默认展开（默认开启）、
  * 自动压缩阈值、sendFile 单个文件大小上限（默认 100MB）、
@@ -145,9 +145,9 @@ class GeneralSettingsRepository @Inject constructor(
         )
     }
 
-    /** 新会话初始模式偏好流；未设置或值无法识别时回退到 [DefaultSessionMode.BUILD]。 */
+    /** 新会话初始模式偏好流；未设置或值无法识别时回退到 [DefaultSessionMode.REMEMBER_LAST]。 */
     val defaultSessionModeFlow: Flow<DefaultSessionMode> = context.generalDataStore.data.map { prefs ->
-        DefaultSessionMode.entries.firstOrNull { it.name == prefs[DEFAULT_SESSION_MODE_KEY] } ?: DefaultSessionMode.BUILD
+        DefaultSessionMode.entries.firstOrNull { it.name == prefs[DEFAULT_SESSION_MODE_KEY] } ?: DefaultSessionMode.REMEMBER_LAST
     }
 
     suspend fun setDefaultSessionMode(mode: DefaultSessionMode) {
@@ -159,7 +159,7 @@ class GeneralSettingsRepository @Inject constructor(
         AgentMode.entries.firstOrNull { it.name == prefs[LAST_SESSION_MODE_KEY] }
     }
 
-    /** 新建会话前读取一次初始模式。 */
+    /** 新建会话且没有可沿用的会话时读取一次初始模式。 */
     override suspend fun newSessionMode(): AgentMode =
         resolveNewSessionMode(defaultSessionModeFlow.first(), lastSessionModeFlow.first())
 
@@ -174,9 +174,9 @@ class GeneralSettingsRepository @Inject constructor(
     /** 备份快照：当前新会话初始模式偏好名。 */
     suspend fun defaultSessionModeSnapshot(): String = defaultSessionModeFlow.first().name
 
-    /** 从备份还原新会话初始模式；旧备份无此字段（null）或值无法识别时回退 BUILD。 */
+    /** 从备份还原新会话初始模式；旧备份无此字段（null）或值无法识别时回退「记住上次选择」。 */
     suspend fun restoreDefaultSessionMode(mode: String?) {
-        setDefaultSessionMode(DefaultSessionMode.entries.firstOrNull { it.name == mode } ?: DefaultSessionMode.BUILD)
+        setDefaultSessionMode(DefaultSessionMode.entries.firstOrNull { it.name == mode } ?: DefaultSessionMode.REMEMBER_LAST)
     }
 
     /** 首字超时（秒）；0 表示不限制，未设置时回退到 300 秒。 */

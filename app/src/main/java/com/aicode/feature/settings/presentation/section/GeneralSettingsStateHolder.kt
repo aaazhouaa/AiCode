@@ -57,7 +57,7 @@ class GeneralSettingsStateHolder @Inject constructor(
     private val _startupSessionMode = MutableStateFlow(StartupSessionMode.NEW_SESSION)
     val startupSessionMode: StateFlow<StartupSessionMode> = _startupSessionMode.asStateFlow()
 
-    private val _defaultSessionMode = MutableStateFlow(DefaultSessionMode.BUILD)
+    private val _defaultSessionMode = MutableStateFlow(DefaultSessionMode.REMEMBER_LAST)
     val defaultSessionMode: StateFlow<DefaultSessionMode> = _defaultSessionMode.asStateFlow()
 
     private val _firstByteTimeoutSec = MutableStateFlow(300)

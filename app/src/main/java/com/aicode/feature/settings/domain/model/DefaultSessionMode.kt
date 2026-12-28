@@ -2,18 +2,18 @@ package com.aicode.feature.settings.domain.model
 
 import com.aicode.feature.agent.domain.model.AgentMode
 
-/** 新会话的初始模式偏好。 */
+/** 新会话的初始模式偏好；[REMEMBER_LAST] 为默认。 */
 enum class DefaultSessionMode {
-    /** 记住上次选择：沿用用户上次在工具栏手动切到的 BUILD / AUTO；PLAN 只对当次会话生效。 */
+    /** 记住上次选择（默认）：沿用上一个会话的模式（含进入 PLAN 前的模式）；没有可沿用的会话时沿用上次手动切到的 BUILD / AUTO。 */
     REMEMBER_LAST,
 
-    /** 每个新会话都从 BUILD 开始。 */
+    /** 新会话模式固定为 BUILD，其余仍沿用上一个会话。 */
     BUILD,
 
-    /** 每个新会话都从 PLAN 开始：只读，先讨论方案再手动切换。 */
+    /** 新会话模式固定为 PLAN（只读，先讨论方案再手动切换），其余仍沿用上一个会话。 */
     PLAN,
 
-    /** 每个新会话都从 AUTO 开始：普通权限直接放行。 */
+    /** 新会话模式固定为 AUTO（普通权限直接放行），其余仍沿用上一个会话。 */
     AUTO
 }
 
@@ -26,8 +26,8 @@ fun DefaultSessionMode.explicitMode(): AgentMode? = when (this) {
 }
 
 /**
- * 新会话实际使用的模式：显式设置优先；「记住上次」取用户上次手动选的模式。
- * PLAN 视为针对当次任务的选择，不跨会话沿用，回落到 BUILD。
+ * 没有可沿用的会话时，新会话实际使用的模式：显式设置优先；「记住上次」取用户上次手动选的模式。
+ * 「记住上次」里 PLAN 不沿用，回落到 BUILD。
  */
 fun resolveNewSessionMode(setting: DefaultSessionMode, lastUserMode: AgentMode?): AgentMode =
     setting.explicitMode() ?: if (lastUserMode == AgentMode.AUTO) AgentMode.AUTO else AgentMode.BUILD

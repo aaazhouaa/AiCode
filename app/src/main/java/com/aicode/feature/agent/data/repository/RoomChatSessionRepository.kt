@@ -152,6 +152,9 @@ class RoomChatSessionRepository @Inject constructor(
 
     override suspend fun changeMode(id: String, mode: AgentMode): AgentMode? = dao.changeMode(id, mode)
 
+    override suspend fun updateModeFields(id: String, mode: AgentMode, modeBeforePlan: AgentMode?) =
+        dao.updateModeFields(id, mode.name, modeBeforePlan?.name)
+
     override suspend fun updateReasoningEffort(id: String, effort: String) = dao.updateReasoningEffort(id, effort)
 
     override suspend fun updateFastMode(id: String, enabled: Boolean) = dao.updateFastMode(id, enabled)

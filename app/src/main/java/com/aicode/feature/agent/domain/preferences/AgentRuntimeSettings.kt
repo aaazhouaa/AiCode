@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 interface AgentRuntimeSettings {
     suspend fun startupSessionMode(): StartupSessionMode
 
-    /** 新会话的初始模式：偏好里显式固定的模式优先；「记住上次选择」时沿用用户上次手动切到的 BUILD / AUTO，否则 BUILD。 */
+    /** 没有可沿用的会话时新会话的初始模式：偏好里显式固定的模式优先；「记住上次选择」时沿用用户上次手动切到的 BUILD / AUTO，否则 BUILD。 */
     suspend fun newSessionMode(): AgentMode
 
     /** 偏好里显式固定的新会话模式；「记住上次选择」时为 null。 */
