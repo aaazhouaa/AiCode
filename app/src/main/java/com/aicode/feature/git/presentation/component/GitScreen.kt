@@ -32,8 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,6 +92,7 @@ import compose.icons.feathericons.Key
 import compose.icons.feathericons.RefreshCw
 import compose.icons.feathericons.X
 import compose.icons.feathericons.Zap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,15 +105,28 @@ fun GitScreen(
     embedded: Boolean = false
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // toast → Snackbar 一次性消费。
+    var toastSeq by remember { mutableStateOf(0L) }
+    var toast by remember { mutableStateOf<GitToastMessage?>(null) }
+    val showToast: (String) -> Unit = { text ->
+        toastSeq += 1
+        toast = GitToastMessage(toastSeq, text)
+    }
+
+    LaunchedEffect(toast?.id) {
+        if (toast != null) {
+            delay(2200)
+            toast = null
+        }
+    }
+
+    // ViewModel 的 toast 一次性消费，交给页面居中的 toast 展示。
     LaunchedEffect(state.toast) {
         state.toast?.let {
-            snackbarHostState.showSnackbar(it)
+            showToast(it)
             viewModel.consumeToast()
         }
     }
@@ -138,6 +150,7 @@ fun GitScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = settingsPageBackground(),
         topBar = {
@@ -191,8 +204,7 @@ fun GitScreen(
                     }
                 }
             )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        }
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -240,7 +252,7 @@ fun GitScreen(
                             onCopyPath = { path ->
                                 scope.launch {
                                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("git-path", path)))
-                                    snackbarHostState.showSnackbar(context.getString(R.string.git_toast_path_copied))
+                                    showToast(context.getString(R.string.git_toast_path_copied))
                                 }
                             },
                             onStashOpen = viewModel::loadStashes,
@@ -320,6 +332,9 @@ fun GitScreen(
             )
         }
     }
+    }
+
+    GitToastOverlay(message = toast?.text, onDismiss = { toast = null })
     }
 
     if (state.repoPickerVisible) {
