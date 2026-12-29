@@ -12,7 +12,7 @@ class ReleaseDraftStoreTest {
         assertNull(store.load())
 
         val draft = ReleaseDraft(
-            repoFullName = "owner/repo",
+            projectKey = "workspace-a|/root/workspace/app",
             tag = "v1.0.0",
             title = "Title",
             body = "Notes",

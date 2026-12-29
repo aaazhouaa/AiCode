@@ -19,7 +19,7 @@ data class ReleaseDraftFile(
 
 /** 发布表单草稿（表单字段 + 文件列表；自选文件仅保存缓存路径）。 */
 data class ReleaseDraft(
-    val repoFullName: String,
+    val projectKey: String,
     val tag: String,
     val title: String,
     val body: String,

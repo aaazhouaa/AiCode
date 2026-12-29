@@ -87,6 +87,9 @@ class GitHubReleaseRepository @Inject constructor(
     /** 当前仓库根的容器路径（`~/workspace` 或 `~/workspace/<相对路径>`）。 */
     fun repoRootContainerPath(): String = gitRepository.repoContainerPath()
 
+    /** 当前仓库的项目键（工作区实例 + 仓库路径），供按项目持久化发布页数据。 */
+    fun repoProjectKey(): String = gitRepository.repoProjectKey()
+
     suspend fun hasGitHubToken(): Boolean =
         tokenLookup.tokenFor(GITHUB_TOKEN_HOST)?.isNotBlank() == true
 
@@ -171,6 +174,15 @@ class GitHubReleaseRepository @Inject constructor(
     suspend fun cleanupPickedFiles() = withContext(Dispatchers.IO) {
         runCatching { pickedCacheDir().deleteRecursively() }
         Unit
+    }
+
+    /**
+     * 删除构建产物文件：直接删除磁盘上的文件（本地模式删宿主文件，远程模式删服务器文件），
+     * 不是仅从列表隐藏。删除后文件仍存在则视为失败并抛出异常。
+     */
+    suspend fun deleteBuildFile(containerPath: String) = withContext(Dispatchers.IO) {
+        fileAccess.delete(containerPath)
+        if (fileAccess.exists(containerPath)) throw IOException("delete failed: $containerPath")
     }
 
     /**

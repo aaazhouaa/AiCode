@@ -14,6 +14,7 @@ import com.aicode.feature.git.data.repository.ReleaseDraft
 import com.aicode.feature.git.data.repository.ReleaseDraftFile
 import com.aicode.feature.git.data.repository.ReleaseDraftStore
 import com.aicode.feature.git.data.repository.ReleaseRepoResolution
+import com.aicode.feature.git.data.repository.ReleaseTagHistoryRepository
 import com.aicode.feature.git.domain.GitHubRepoRef
 import com.aicode.feature.git.domain.model.ReleasePublishSource
 import com.aicode.feature.git.domain.model.ReleasePublishStage
@@ -67,6 +68,7 @@ data class ReleaseSuccess(
 class GitHubReleaseViewModel @Inject constructor(
     private val repository: GitHubReleaseRepository,
     private val draftStore: ReleaseDraftStore,
+    private val tagHistoryRepository: ReleaseTagHistoryRepository,
     @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -97,6 +99,9 @@ class GitHubReleaseViewModel @Inject constructor(
     /** 当前 Tag 是否来自手动输入；手动输入在失焦或发布时补全 v 前缀。 */
     private var tagManual: Boolean = false
 
+    /** 当前项目键；按项目区分草稿与 Tag 历史。 */
+    private var projectKey: String? = null
+
     private var tagsRefreshJob: Job? = null
 
     /** 打开弹层时加载；加载完成后重复调用不重置表单（例如配置变更重建组合）。 */
@@ -126,7 +131,10 @@ class GitHubReleaseViewModel @Inject constructor(
                 return@launch
             }
             val repo = resolution.repo
-            val draft = storedDraft?.takeIf { it.repoFullName == repo.fullName }
+            val key = repository.repoProjectKey()
+            projectKey = key
+            val draft = storedDraft?.takeIf { it.projectKey == key }
+            val lastTag = tagHistoryRepository.load(key).orEmpty()
             val scanned = runCatching {
                 repository.listReleaseBuildFiles(repository.repoRootContainerPath())
             }.getOrDefault(emptyList())
@@ -171,7 +179,7 @@ class GitHubReleaseViewModel @Inject constructor(
                     repo = repo,
                     hasToken = hasToken,
                     files = buildItems + pickedItems,
-                    tag = draft?.tag.orEmpty(),
+                    tag = draft?.tag?.takeIf { it.isNotBlank() } ?: lastTag,
                     title = draft?.title.orEmpty(),
                     body = draft?.body.orEmpty(),
                     localTags = localTags
@@ -189,10 +197,10 @@ class GitHubReleaseViewModel @Inject constructor(
     private fun persistDraft() {
         val current = _state.value
         if (current.loading || current.publishing || current.importingPicked || current.success != null) return
-        val repo = current.repo ?: return
+        val key = projectKey ?: return
         draftStore.save(
             ReleaseDraft(
-                repoFullName = repo.fullName,
+                projectKey = key,
                 tag = current.tag,
                 title = current.title,
                 body = current.body,
@@ -241,6 +249,7 @@ class GitHubReleaseViewModel @Inject constructor(
         tagManual = true
         _state.update { it.copy(tag = value, errorText = null) }
         persistDraft()
+        persistLastTag(ensureReleaseTagVPrefix(value))
     }
 
     /** 从下拉列表选择 Tag：保持原名，不自动补全 v 前缀。 */
@@ -249,6 +258,7 @@ class GitHubReleaseViewModel @Inject constructor(
         tagManual = false
         _state.update { it.copy(tag = tag, errorText = null) }
         persistDraft()
+        persistLastTag(tag)
     }
 
     /** Tag 输入框失焦时，对手动填写的新 Tag 补全 v 前缀。 */
@@ -259,7 +269,15 @@ class GitHubReleaseViewModel @Inject constructor(
         if (normalized != current.tag) {
             _state.update { it.copy(tag = normalized, errorText = null) }
             persistDraft()
+            persistLastTag(normalized)
         }
+    }
+
+    /** 按项目保存上次选择或输入的 Tag，重新进入发布页时默认填入。 */
+    private fun persistLastTag(tag: String) {
+        val key = projectKey ?: return
+        if (tag.isBlank()) return
+        viewModelScope.launch { tagHistoryRepository.save(key, tag) }
     }
 
     fun onTitleChange(value: String) {
@@ -315,6 +333,33 @@ class GitHubReleaseViewModel @Inject constructor(
         }
     }
 
+    /** 删除构建产物文件（真实删除磁盘文件）；删除成功后从列表移除。 */
+    fun deleteBuildFile(id: String) {
+        if (_state.value.publishing || _state.value.importingPicked) return
+        val item = _state.value.files.firstOrNull { it.id == id && !it.picked } ?: return
+        val containerPath = item.containerPath ?: return
+        viewModelScope.launch {
+            val result = runCatching { repository.deleteBuildFile(containerPath) }
+            val error = result.exceptionOrNull()
+            if (error == null) {
+                _state.update { state ->
+                    state.copy(files = state.files.filterNot { file -> file.id == id }, errorText = null)
+                }
+                persistDraft()
+            } else {
+                _state.update {
+                    it.copy(
+                        errorText = context.getString(
+                            R.string.git_release_error_delete_file,
+                            error.message?.takeIf { msg -> msg.isNotBlank() }
+                                ?: context.getString(R.string.git_release_error_unknown)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun addPickedUris(uris: List<Uri>) {
         if (uris.isEmpty() || _state.value.publishing || _state.value.importingPicked) return
         _state.update { it.copy(importingPicked = true, errorText = null) }
@@ -360,6 +405,7 @@ class GitHubReleaseViewModel @Inject constructor(
             _state.update { it.copy(tag = tag) }
             persistDraft()
         }
+        persistLastTag(tag)
         val selected = snapshot.files.filter { it.selected }
         val validation = when {
             !snapshot.hasToken -> context.getString(R.string.git_release_error_no_token)

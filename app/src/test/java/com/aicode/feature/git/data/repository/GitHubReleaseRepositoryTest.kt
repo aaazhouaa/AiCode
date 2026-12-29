@@ -20,6 +20,7 @@ import io.mockk.slot
 import io.mockk.verify
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -503,6 +504,23 @@ class GitHubReleaseRepositoryTest {
         coVerify(exactly = 101) { api.delete(any()) }
         coVerify(exactly = 1) { api.delete("https://api.github.com/repos/owner/repo/releases/assets/101") }
         temp.delete()
+    }
+
+    @Test
+    fun deleteBuildFile_deletesRealFileAndFailsWhenFileRemains() = runTest {
+        val fileAccess = mockk<FileAccessProvider>(relaxed = true)
+        val repository = createRepository(fileAccess = fileAccess)
+        val path = "~/workspace/app/build/outputs/apk/armsolo/release/app.apk"
+        every { fileAccess.exists(path) } returns false
+
+        repository.deleteBuildFile(path)
+
+        verify(exactly = 1) { fileAccess.delete(path) }
+
+        val stuck = "~/workspace/app/build/outputs/apk/armsolo/release/stuck.apk"
+        every { fileAccess.exists(stuck) } returns true
+        val error = runCatching { repository.deleteBuildFile(stuck) }.exceptionOrNull()
+        assertTrue(error is IOException)
     }
 
     @Test

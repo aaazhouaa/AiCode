@@ -1402,10 +1402,14 @@
     <string name="git_release_files_title">Files</string>
     <string name="git_release_pick_files">Choose files</string>
     <string name="git_release_files_empty">No install packages found in output directories (e.g. app/build/outputs/apk/&lt;flavor&gt;/release). Tap Choose files to pick files.</string>
-    <string name="git_release_files_hint">Install packages in output / outputs directories (including debug builds) are listed by default. Checked files are uploaded; tap the button next to a file name to edit its upload name.</string>
+    <string name="git_release_files_hint">Install packages in output / outputs directories (including debug builds) are listed by default. Checked files are uploaded; tap the button next to a file name to edit its upload name; long-press a default listed file to confirm and delete the file from disk.</string>
     <string name="git_release_file_rename">Edit upload file name</string>
     <string name="git_release_picked_badge">Picked</string>
     <string name="git_release_remove">Remove</string>
+    <string name="git_release_delete_file_title">Delete file</string>
+    <string name="git_release_delete_file_message">Delete "%1$s"? The file will be deleted from disk and cannot be recovered.</string>
+    <string name="git_release_delete_file_confirm">Delete</string>
+    <string name="git_release_error_delete_file">Failed to delete file: %1$s</string>
     <string name="git_release_rename_title">Edit upload file name</string>
     <string name="git_release_rename_confirm">OK</string>
     <string name="git_release_rename_cancel">Cancel</string>

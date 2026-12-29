@@ -3,7 +3,8 @@ package com.aicode.feature.git.presentation.component
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +94,7 @@ fun GitHubReleaseScreen(
     var renameTarget by remember { mutableStateOf<ReleaseFileItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<UploadNameError?>(null) }
+    var deleteTarget by remember { mutableStateOf<ReleaseFileItem?>(null) }
 
     LaunchedEffect(Unit) { viewModel.load() }
     DisposableEffect(Unit) {
@@ -349,6 +351,7 @@ fun GitHubReleaseScreen(
                                     item = item,
                                     enabled = !state.publishing && !state.importingPicked,
                                     onToggle = { viewModel.toggleFile(item.id) },
+                                    onLongPress = if (item.picked) null else ({ deleteTarget = item }),
                                     onRename = {
                                         renameTarget = item
                                         renameText = item.uploadName
@@ -506,6 +509,27 @@ fun GitHubReleaseScreen(
             }
         )
     }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.git_release_delete_file_title)) },
+            text = { Text(stringResource(R.string.git_release_delete_file_message, target.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteBuildFile(target.id)
+                    deleteTarget = null
+                }) {
+                    Text(stringResource(R.string.git_release_delete_file_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(stringResource(R.string.git_release_rename_cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -550,18 +574,24 @@ private fun RepoErrorContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReleaseFileRow(
     item: ReleaseFileItem,
     enabled: Boolean,
     onToggle: () -> Unit,
+    onLongPress: (() -> Unit)?,
     onRename: () -> Unit,
     onRemove: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onToggle)
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onToggle,
+                onLongClick = onLongPress
+            )
             .padding(vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
