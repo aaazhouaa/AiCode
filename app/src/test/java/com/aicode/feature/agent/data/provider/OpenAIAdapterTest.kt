@@ -732,6 +732,53 @@ class OpenAIAdapterTest {
     }
 
     @Test
+    fun streamChat_emptyReasoningContent_fallsBackToReasoningField() = runTest {
+        val api = api()
+        every { api.streamChatCompletion(any(), any(), any(), any(), any()) } returns sseCall(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"\",\"reasoning\":\"想一下\",\"content\":\"答\"},\"finish_reason\":null}]}",
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"\",\"reasoning\":\"再想\"},\"finish_reason\":\"stop\"}]}",
+            "data: [DONE]"
+        )
+
+        val chunks = adapter(api).completeStream("", emptyList()).toList()
+
+        val reasoning = chunks.filterIsInstance<AIStreamChunk.ReasoningDelta>().joinToString("") { it.text }
+        val text = chunks.filterIsInstance<AIStreamChunk.TextDelta>().joinToString("") { it.text }
+        assertEquals("想一下再想", reasoning)
+        assertEquals("答", text)
+    }
+
+    @Test
+    fun streamChat_reasoningDetailsArrayIsJoined() = runTest {
+        val api = api()
+        every { api.streamChatCompletion(any(), any(), any(), any(), any()) } returns sseCall(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"想\"},{\"type\":\"reasoning.text\",\"text\":\"一下\"}]},\"finish_reason\":null}]}",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+            "data: [DONE]"
+        )
+
+        val chunks = adapter(api).completeStream("", emptyList()).toList()
+
+        val reasoning = chunks.filterIsInstance<AIStreamChunk.ReasoningDelta>().joinToString("") { it.text }
+        assertEquals("想一下", reasoning)
+    }
+
+    @Test
+    fun streamChat_nonStringReasoningField_keepsContentOfSameLine() = runTest {
+        val api = api()
+        every { api.streamChatCompletion(any(), any(), any(), any(), any()) } returns sseCall(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":{\"summary\":\"x\"},\"content\":\"答案\"},\"finish_reason\":\"stop\"}]}",
+            "data: [DONE]"
+        )
+
+        val chunks = adapter(api).completeStream("", emptyList()).toList()
+
+        val text = chunks.filterIsInstance<AIStreamChunk.TextDelta>().joinToString("") { it.text }
+        assertEquals("答案", text)
+        assertTrue(chunks.filterIsInstance<AIStreamChunk.ReasoningDelta>().isEmpty())
+    }
+
+    @Test
     fun streamChat_assemblesStreamedToolCallFragments() = runTest {
         val api = api()
         every { api.streamChatCompletion(any(), any(), any(), any(), any()) } returns sseCall(

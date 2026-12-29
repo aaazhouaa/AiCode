@@ -42,6 +42,7 @@ import com.aicode.feature.agent.domain.model.ReasoningPlan
 import com.aicode.feature.agent.domain.model.ReasoningWire
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ToolCall
+import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
@@ -431,12 +432,18 @@ class OpenAIAdapter @Inject constructor(
                             // （如 mimo）走顶层 reasoning 或 reasoning_details（reasoning.text 数组）。
                             // 仅 UI 实时展示，不计入正文（思考不落库，重试时重新流出即可，无重复文本风险），
                             // 但收到即说明连接已活，取消首字节超时。
-                            val reasoningText = delta.get("reasoning_content")?.takeIf { !it.isJsonNull }?.asString
-                                ?: delta.get("reasoning")?.takeIf { !it.isJsonNull }?.asString
+                            // 空串与类型不符都要继续往后回退：上游常在 reasoning 旁边带一个
+                            // `reasoning_content: ""`，直接 `?:` 会被空串截断丢掉整段思考；
+                            // 字段不是字符串时 asString 会抛异常，连同一行的正文增量一起被跳过。
+                            val reasoningText = delta.get("reasoning_content").primitiveText()?.takeIf { it.isNotEmpty() }
+                                ?: delta.get("reasoning").primitiveText()?.takeIf { it.isNotEmpty() }
                                 ?: delta.get("reasoning_details")?.takeIf { it.isJsonArray }?.asJsonArray
-                                    ?.joinToString("") { el ->
-                                        el.asJsonObject.get("text")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                                    ?.mapNotNull { el ->
+                                        el.takeIf { it.isJsonObject }?.asJsonObject
+                                            ?.get("text").primitiveText()?.takeIf { it.isNotEmpty() }
                                     }
+                                    ?.joinToString("")
+                                    ?.takeIf { it.isNotEmpty() }
                             if (!reasoningText.isNullOrEmpty()) {
                                 budget.add(reasoningText)
                                 firstContent.receivedContent()
@@ -532,4 +539,5 @@ class OpenAIAdapter @Inject constructor(
         val args = StringBuilder()
     }
 
+    private fun JsonElement?.primitiveText(): String? = this?.takeIf { it.isJsonPrimitive }?.asString
 }
