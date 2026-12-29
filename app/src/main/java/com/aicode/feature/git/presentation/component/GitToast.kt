@@ -54,11 +54,11 @@ internal fun GitToastOverlay(
                     .clip(RoundedCornerShape(Radius.xl))
                     .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.69f))
                     .clickable(onClick = onDismiss)
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+                    .padding(horizontal = Spacing.xl, vertical = Spacing.md)
             ) {
                 Text(
                     text = lastMessage,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.inverseOnSurface,
                     textAlign = TextAlign.Center
