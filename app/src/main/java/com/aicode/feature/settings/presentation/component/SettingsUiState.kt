@@ -7,6 +7,7 @@ import com.aicode.R
 import com.aicode.core.ui.MarkdownRenderCache
 import com.aicode.feature.agent.domain.mcp.McpScope
 import com.aicode.feature.agent.domain.mcp.McpServerEntry
+import com.aicode.feature.agent.domain.memory.Memory
 import com.aicode.feature.agent.domain.prompt.PromptFragment
 import com.aicode.feature.agent.domain.provider.model.AIProviderConfig
 import com.aicode.feature.settings.presentation.SkillUiEntry
@@ -48,6 +49,10 @@ internal class SettingsUiState(
     var mcpAddScope by mutableStateOf(McpScope.PROJECT)
     var selectedSkill by mutableStateOf<SkillUiEntry?>(null)
     var skillToDelete by mutableStateOf<SkillUiEntry?>(null)
+    var selectedMemory by mutableStateOf<Memory?>(null)
+    var memoryToDelete by mutableStateOf<Memory?>(null)
+    var memoryEditorTarget by mutableStateOf<Memory?>(null)
+    var memoryEditorReturn by mutableStateOf(SettingsSection.Memory)
     var showResetPrompts by mutableStateOf(false)
     var promptEditTarget by mutableStateOf<PromptEditTarget?>(null)
     var selectedPrompt by mutableStateOf<PromptFragment?>(null)

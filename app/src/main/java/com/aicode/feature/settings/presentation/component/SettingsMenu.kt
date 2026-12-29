@@ -31,6 +31,7 @@ import compose.icons.feathericons.BookOpen
 import compose.icons.feathericons.Box
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Cpu
+import compose.icons.feathericons.Database
 import compose.icons.feathericons.FileText
 import compose.icons.feathericons.Globe
 import compose.icons.feathericons.HardDrive
@@ -212,6 +213,13 @@ internal fun SettingsMenu(
                         backgroundColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
                     )
                 }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Database,
+                iconKey = "settings.memory",
+                title = stringResource(SettingsSection.Memory.titleRes),
+                onClick = { onOpen(SettingsSection.Memory) }
             )
             SettingsDivider()
             SettingsRow(

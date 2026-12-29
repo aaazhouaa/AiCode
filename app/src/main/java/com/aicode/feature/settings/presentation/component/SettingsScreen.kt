@@ -278,6 +278,8 @@ fun SettingsScreen(
         SettingsSection.SkillDetail -> SettingsSection.Skills
         SettingsSection.PromptEditor -> ui.promptEditorReturn
         SettingsSection.PromptDetail -> SettingsSection.Prompts
+        SettingsSection.MemoryDetail -> SettingsSection.Memory
+        SettingsSection.MemoryEditor -> ui.memoryEditorReturn
         SettingsSection.SkillEditor -> ui.skillEditorReturn
         SettingsSection.SubAgentDetail -> SettingsSection.SubAgents
         SettingsSection.SubAgentEditor -> ui.subAgentEditorReturn

@@ -47,8 +47,10 @@ class ProjectMemorySource(
         if (projectRoot.isBlank()) return false
         return try {
             if (!memoryRoot.exists()) memoryRoot.mkdirs()
-            val file = MemorySource.resolveMemoryFile(memoryRoot, name)
-            file.writeText(MemoryParser.format(MemorySource.sanitizeName(name), description, content))
+            // 同名已有文件（含手写文件 frontmatter 与文件名不一致）直接写回原文件，避免出现重复记忆
+            val existing = listMemories().firstOrNull { it.name == name }
+            val file = existing?.file ?: MemorySource.resolveMemoryFile(memoryRoot, name)
+            file.writeText(MemoryParser.format(existing?.name ?: MemorySource.sanitizeName(name), description, content))
             true
         } catch (e: Exception) {
             FileLogger.e("ProjectMemorySource", "Failed to save memory: $name", e)
@@ -58,7 +60,10 @@ class ProjectMemorySource(
 
     override fun deleteMemory(name: String): Boolean {
         if (projectRoot.isBlank()) return false
-        val file = MemorySource.resolveMemoryFile(memoryRoot, name)
+        val memories = listMemories()
+        val memory = memories.firstOrNull { it.name == name }
+            ?: memories.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        val file = memory?.file ?: return false
         return if (file.exists()) file.delete() else false
     }
 }

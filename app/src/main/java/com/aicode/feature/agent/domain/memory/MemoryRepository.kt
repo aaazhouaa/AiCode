@@ -15,6 +15,13 @@ class MemoryRepository @Inject constructor(
     private fun projectSource(projectRoot: String) =
         ProjectMemorySource(projectRoot, containerInstaller, projectAicodeRoot)
 
+    /** 仅列出全局记忆（不与项目级合并去重）。 */
+    fun listGlobalMemories(): List<Memory> = globalMemorySource.listMemories()
+
+    /** 仅列出指定项目的项目级记忆；未选择工作区时为空。 */
+    fun listProjectMemories(projectRoot: String?): List<Memory> =
+        if (projectRoot.isNullOrBlank()) emptyList() else projectSource(projectRoot).listMemories()
+
     /** 扫描并聚合全局和项目级的 memory。同名 memory 项目级优先。 */
     fun listMemories(projectRoot: String?): List<Memory> {
         val allMemories = mutableListOf<Memory>()

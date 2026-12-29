@@ -112,6 +112,8 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                             activePluginPage?.title?.resolve(pluginLanguageTag) ?: stringResource(current.titleRes)
                         } else if (current == SettingsSection.SessionDetail) {
                             sessionDetailTitle ?: stringResource(current.titleRes)
+                        } else if (current == SettingsSection.MemoryDetail) {
+                            selectedMemory?.name ?: stringResource(current.titleRes)
                         } else if (expanded && current == SettingsSection.Menu) {
                             // 大屏左栏顶部已经写着「设置」，右栏空态不再重复
                             ""
@@ -441,6 +443,42 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                     FeatherIcons.Trash2,
                                     contentDescription = stringResource(R.string.settings_token_stats_reset),
                                     tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        SettingsSection.Memory -> {
+                            IconButton(onClick = {
+                                memoryEditorTarget = null
+                                memoryEditorReturn = SettingsSection.Memory
+                                section = SettingsSection.MemoryEditor
+                            }) {
+                                Icon(
+                                    FeatherIcons.Plus,
+                                    contentDescription = stringResource(R.string.memory_add),
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        SettingsSection.MemoryDetail -> selectedMemory?.let { memory ->
+                            IconButton(onClick = {
+                                memoryEditorTarget = memory
+                                memoryEditorReturn = SettingsSection.MemoryDetail
+                                section = SettingsSection.MemoryEditor
+                            }) {
+                                Icon(
+                                    FeatherIcons.Edit2,
+                                    contentDescription = stringResource(R.string.memory_edit),
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(onClick = { memoryToDelete = memory }) {
+                                Icon(
+                                    FeatherIcons.Trash2,
+                                    contentDescription = stringResource(R.string.memory_delete),
+                                    tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }

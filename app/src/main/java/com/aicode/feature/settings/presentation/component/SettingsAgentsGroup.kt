@@ -10,6 +10,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.R
 import com.aicode.feature.agent.domain.mcp.McpServerEntry
 import com.aicode.feature.agent.domain.mcp.McpServerStatus
+import com.aicode.feature.agent.domain.memory.MemoryScope
+import com.aicode.feature.settings.presentation.MemoryViewModel
 import com.aicode.feature.settings.presentation.SettingsViewModel
 import com.aicode.feature.settings.presentation.SkillUiEntry
 import com.aicode.feature.settings.presentation.SubAgentUiEntry
@@ -72,6 +74,34 @@ internal fun SettingsAgentsGroupBody(
                         viewModel.setSkillsEnabled(targets.map { it.name to it.scope }, enabled)
                     }
                 )
+                SettingsSection.Memory -> {
+                    val memoryViewModel: MemoryViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    val memoryState by memoryViewModel.state.collectAsStateWithLifecycle()
+                    LaunchedEffect(Unit) { memoryViewModel.refresh() }
+                    MemorySection(
+                        state = memoryState,
+                        projectName = currentProjectName,
+                        onOpenMemory = { memory ->
+                            selectedMemory = memory
+                            section = SettingsSection.MemoryDetail
+                        },
+                        onRequestDelete = { memory -> memoryToDelete = memory }
+                    )
+                }
+                SettingsSection.MemoryDetail -> {
+                    val memoryViewModel: MemoryViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    val memoryState by memoryViewModel.state.collectAsStateWithLifecycle()
+                    selectedMemory?.let { selected ->
+                        val live = when (selected.scope) {
+                            MemoryScope.GLOBAL -> memoryState.globalMemories
+                            MemoryScope.PROJECT -> memoryState.projectMemories
+                        }.firstOrNull { it.name.equals(selected.name, ignoreCase = true) } ?: selected
+                        MemoryDetailSection(memory = live)
+                    }
+                }
+                SettingsSection.MemoryEditor -> Unit
                 SettingsSection.Prompts -> {
                     val promptsViewModel: com.aicode.feature.settings.presentation.PromptsViewModel =
                         androidx.hilt.navigation.compose.hiltViewModel()

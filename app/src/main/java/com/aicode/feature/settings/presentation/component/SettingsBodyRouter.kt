@@ -20,6 +20,7 @@ import com.aicode.feature.agent.domain.prompt.PromptFragmentSource
 import com.aicode.feature.backup.presentation.BackupScreen
 import com.aicode.feature.agent.domain.provider.model.AIProviderConfig
 import com.aicode.feature.agent.domain.provider.model.ModelMetadata
+import com.aicode.feature.settings.presentation.MemoryViewModel
 import com.aicode.feature.settings.presentation.SettingsViewModel
 import com.aicode.feature.settings.presentation.SkillUiEntry
 import com.aicode.feature.settings.presentation.SubAgentUiEntry
@@ -158,6 +159,33 @@ internal fun SettingsSectionContent(
                     }
                 )
 
+                current == SettingsSection.MemoryEditor -> {
+                    val memoryViewModel: MemoryViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    val memoryState by memoryViewModel.state.collectAsStateWithLifecycle()
+                    val saveState by memoryViewModel.saveState.collectAsStateWithLifecycle()
+                    val target = memoryEditorTarget
+                    MemoryEditorScreen(
+                        initial = target,
+                        hasWorkspace = memoryState.hasWorkspace,
+                        saveState = saveState,
+                        onSave = { name, description, content, scope ->
+                            memoryViewModel.saveMemory(name, description, content, scope, target?.name)
+                        },
+                        onSaved = { savedName ->
+                            memoryViewModel.clearSaveState()
+                            if (memoryEditorReturn == SettingsSection.MemoryDetail) {
+                                selectedMemory = selectedMemory?.copy(name = savedName)
+                            }
+                            section = memoryEditorReturn
+                        },
+                        onNavigateBack = {
+                            memoryViewModel.clearSaveState()
+                            section = memoryEditorReturn
+                        }
+                    )
+                }
+
                 current == SettingsSection.PromptEditor -> {
                     val promptsViewModel: com.aicode.feature.settings.presentation.PromptsViewModel =
                         androidx.hilt.navigation.compose.hiltViewModel()
@@ -223,6 +251,8 @@ internal fun SettingsSectionContent(
                         SettingsSection.PluginDevDetail -> "PluginDevDetail:${selectedDevProject?.dirName.orEmpty()}"
                         SettingsSection.PluginPage -> "PluginPage:${activePluginPage?.key.orEmpty()}"
                         SettingsSection.PromptDetail -> "PromptDetail:${selectedPrompt?.number ?: 0}"
+                        SettingsSection.MemoryDetail ->
+                            "MemoryDetail:${selectedMemory?.scope}:${selectedMemory?.name.orEmpty()}"
                         SettingsSection.SessionDetail -> "SessionDetail"
                         else -> current.name
                     }
@@ -296,6 +326,8 @@ internal fun SettingsSectionContent(
                                         SettingsProvidersGroupBody(current, groups.providers, ui)
                                     SettingsSection.Mcp,
                                     SettingsSection.Skills,
+                                    SettingsSection.Memory,
+                                    SettingsSection.MemoryDetail,
                                     SettingsSection.Prompts,
                                     SettingsSection.PromptDetail,
                                     SettingsSection.PromptEditor,
@@ -340,6 +372,7 @@ internal fun SettingsSectionContent(
                                     SettingsSection.ProviderEditor,
                                     SettingsSection.SkillEditor,
                                     SettingsSection.SubAgentEditor,
+                                    SettingsSection.MemoryEditor,
                                     SettingsSection.RemoteServers,
                                     SettingsSection.Backup -> {}
                                 }

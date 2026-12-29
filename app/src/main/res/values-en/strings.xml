@@ -1739,6 +1739,38 @@
     <string name="mcp_tools_count">%1$d tools</string>
     <string name="mcp_details">Details</string>
 
+    <!-- Memory Management -->
+    <string name="settings_memory_title">Memory management</string>
+    <string name="memory_group_global">Global memory</string>
+    <string name="memory_group_project">Project memory</string>
+    <string name="memory_group_project_named">Project memory · %1$s</string>
+    <string name="memory_empty_global">No global memories</string>
+    <string name="memory_empty_project">No memories for this project</string>
+    <string name="memory_no_workspace">No workspace selected</string>
+    <string name="memory_add">New memory</string>
+    <string name="memory_edit">Edit memory</string>
+    <string name="memory_delete">Delete memory</string>
+    <string name="memory_editor_new">New memory</string>
+    <string name="memory_editor_edit">Edit memory</string>
+    <string name="memory_editor_basic">Basic</string>
+    <string name="memory_field_scope">Scope</string>
+    <string name="memory_field_description">Description</string>
+    <string name="memory_field_content">Content</string>
+    <string name="memory_scope_global">Global</string>
+    <string name="memory_scope_project">This project</string>
+    <string name="memory_name_hint">e.g. conventions (letters, digits, hyphens, underscores)</string>
+    <string name="memory_description_hint">One-line summary injected into the system prompt</string>
+    <string name="memory_content_hint">Detailed content, Markdown supported</string>
+    <string name="memory_delete_confirm_title">Delete memory</string>
+    <string name="memory_delete_confirm_message_global">Delete global memory “%1$s”? This cannot be undone.</string>
+    <string name="memory_delete_confirm_message_project">Delete project memory “%1$s”? This cannot be undone.</string>
+    <string name="memory_error_invalid_name">Name can only contain letters, digits, hyphens and underscores</string>
+    <string name="memory_error_name_conflict">A memory with this name already exists in this scope</string>
+    <string name="memory_error_empty_description">Description cannot be empty</string>
+    <string name="memory_error_empty_content">Content cannot be empty</string>
+    <string name="memory_error_no_workspace">No workspace selected; cannot save project memory</string>
+    <string name="memory_error_io">Failed to save memory</string>
+
     <!-- Custom Prompts -->
     <string name="prompts_title">Prompts</string>
     <string name="prompts_sort_long_press">Long-press to reorder</string>

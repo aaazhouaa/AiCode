@@ -38,6 +38,8 @@ import com.aicode.core.ui.MarkdownContent
 import com.aicode.core.util.LogLevel
 import com.aicode.R
 import com.aicode.feature.agent.domain.mcp.McpServerStatus
+import com.aicode.feature.agent.domain.memory.MemoryScope
+import com.aicode.feature.settings.presentation.MemoryViewModel
 import com.aicode.feature.settings.presentation.SettingsViewModel
 import com.aicode.feature.settings.presentation.SkillImportState
 import com.aicode.feature.agent.domain.skill.SkillImportError
@@ -358,6 +360,45 @@ internal fun SettingsRootDialogs(state: SettingsDialogsState, ui: SettingsUiStat
                     },
                     dismissButton = {
                         TextButton(enabled = !deleting, onClick = { skillToDelete = null }) {
+                            Text(stringResource(R.string.common_cancel))
+                        }
+                    }
+                )
+            }
+
+            memoryToDelete?.let { target ->
+                val memoryViewModel: MemoryViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+                AlertDialog(
+                    onDismissRequest = { memoryToDelete = null },
+                    title = { Text(stringResource(R.string.memory_delete_confirm_title)) },
+                    text = {
+                        Text(
+                            stringResource(
+                                if (target.scope == MemoryScope.GLOBAL) {
+                                    R.string.memory_delete_confirm_message_global
+                                } else {
+                                    R.string.memory_delete_confirm_message_project
+                                },
+                                target.name
+                            )
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            memoryViewModel.deleteMemory(target.name, target.scope)
+                            memoryToDelete = null
+                            if (
+                                section == SettingsSection.MemoryDetail &&
+                                selectedMemory?.name == target.name &&
+                                selectedMemory?.scope == target.scope
+                            ) {
+                                selectedMemory = null
+                                section = SettingsSection.Memory
+                            }
+                        }) { Text(stringResource(R.string.common_delete)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { memoryToDelete = null }) {
                             Text(stringResource(R.string.common_cancel))
                         }
                     }

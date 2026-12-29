@@ -15,6 +15,9 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     DefaultModels(R.string.settings_default_models),
     Mcp(R.string.settings_mcp),
     Skills(R.string.settings_skills),
+    Memory(R.string.settings_memory_title),
+    MemoryDetail(R.string.settings_memory_title),
+    MemoryEditor(R.string.settings_memory_title),
     Prompts(R.string.prompts_title),
     PromptDetail(R.string.prompts_title),
     PromptEditor(R.string.prompts_title),
@@ -56,9 +59,11 @@ internal fun SettingsSection.depth(): Int = when (this) {
     // 同深度会让「编辑 → 详情」也被当成前进，返回时页面从右侧滑入，方向是反的。
     SettingsSection.SkillEditor,
     SettingsSection.SubAgentEditor,
-    SettingsSection.PromptEditor -> 3
+    SettingsSection.PromptEditor,
+    SettingsSection.MemoryEditor -> 3
     SettingsSection.ThemePacks,
     SettingsSection.ProviderEditor,
+    SettingsSection.MemoryDetail,
     SettingsSection.PromptDetail,
     SettingsSection.SkillDetail,
     SettingsSection.SubAgentDetail,
