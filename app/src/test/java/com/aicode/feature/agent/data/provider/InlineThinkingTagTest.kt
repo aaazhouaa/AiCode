@@ -140,4 +140,52 @@ class InlineThinkingTagTest {
         assertEquals("", reasoning)
         assertEquals("正文", content)
     }
+
+    @Test
+    fun split_tagInsideInlineCode_staysContent() {
+        assertNull(splitInlineThinking("请看 `<thinking>` 标签，它表示思考开始"))
+        assertNull(splitInlineThinking("行内 `<think>` 不算标签"))
+    }
+
+    @Test
+    fun split_tagInsideFencedCodeBlock_staysContent() {
+        assertNull(splitInlineThinking("```\n<thinking>示例</thinking>\n```\n说明"))
+    }
+
+    @Test
+    fun split_closeTagWithTrailingSpace_isRecognized() {
+        assertEquals(
+            InlineThinkingSplit("先想", "答案"),
+            splitInlineThinking("<thinking>先想</thinking >答案")
+        )
+    }
+
+    @Test
+    fun split_nestedOpenTagInsideThinking_endsAtFirstCloseTag() {
+        assertEquals(
+            InlineThinkingSplit("外层<thinking>内层", "后文"),
+            splitInlineThinking("<thinking>外层<thinking>内层</thinking>后文")
+        )
+    }
+
+    @Test
+    fun stream_tagInsideInlineCode_staysContent() {
+        val (reasoning, content) = collect(listOf("请看 `", "<thinking>", "` 标签"))
+        assertEquals("", reasoning)
+        assertEquals("请看 `<thinking>` 标签", content)
+    }
+
+    @Test
+    fun stream_tagInsideFence_staysContent() {
+        val (reasoning, content) = collect(listOf("```\n", "<thinking>示例", "</thinking>\n```"))
+        assertEquals("", reasoning)
+        assertEquals("```\n<thinking>示例</thinking>\n```", content)
+    }
+
+    @Test
+    fun stream_closeTagWithTrailingSpace_isRecognized() {
+        val (reasoning, content) = collect(listOf("<thinking>先想</think", "ing >", "答案"))
+        assertEquals("先想", reasoning)
+        assertEquals("答案", content)
+    }
 }
