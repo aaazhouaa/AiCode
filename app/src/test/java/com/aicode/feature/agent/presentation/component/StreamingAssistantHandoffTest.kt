@@ -120,6 +120,33 @@ class StreamingAssistantHandoffTest {
     }
 
     @Test
+    fun persistedMessageHidesItsStreamingSlotBeforeReconcileCatchesUp() {
+        val assistant = AgentUIMessage("a1", MessageRole.ASSISTANT, "answer", reasoning = "thinking")
+        val rendered = render(listOf(user, assistant))
+        val slot = StreamingAssistantSlot(
+            messageId = "a1",
+            contentVisible = true,
+            reasoningVisible = true,
+            contentEmpty = false,
+            settled = true,
+            reasoningStartMs = null,
+            reasoningEndMs = null,
+            content = "answer",
+            reasoning = "thinking",
+        )
+        val renderedIds = rendered.mapTo(HashSet()) { it.message.id }
+        val slots = visibleStreamingSlots(listOf(slot), renderedIds)
+        assertTrue(slots.isEmpty())
+        val keys = rendered.map { it.key } + slots.flatMap { s ->
+            listOfNotNull(
+                (s.messageId + "#reasoning").takeIf { s.reasoningVisible },
+                s.messageId.takeIf { s.contentVisible },
+            )
+        }
+        assertEquals(keys.size, keys.toSet().size)
+    }
+
+    @Test
     fun reasoningScrollStateIsSharedAcrossStreamingAndPersistedIds() {
         val states = mutableMapOf<String, LazyListState>()
         val streamingState = states.getOrPut(stream.messageId) { LazyListState(7, 42) }

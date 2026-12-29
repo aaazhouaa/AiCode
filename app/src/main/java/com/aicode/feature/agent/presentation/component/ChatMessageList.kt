@@ -155,14 +155,24 @@ internal data class StreamingAssistantSlot(
 
 /** 流式尾部的结构快照；与 [StreamingAssistantSlot] 一样不随每个 delta 变化。 */
 internal data class StreamingTailStructure(
-    val slots: List<StreamingAssistantSlot>,
-    val showStreaming: Boolean,
-    val showReasoning: Boolean
+    val slots: List<StreamingAssistantSlot>
 ) {
     companion object {
-        val EMPTY = StreamingTailStructure(slots = emptyList(), showStreaming = false, showReasoning = false)
+        val EMPTY = StreamingTailStructure(slots = emptyList())
     }
 }
+
+/**
+ * 剔除已进入渲染消息列表的流式槽位。
+ *
+ * 结构快照在收集协程里更新，消息落库交棒的那几帧 renderedMessages 已包含该消息、槽位却还在，
+ * 两处会同时产出 `${id}#reasoning` 项导致 LazyColumn key 重复崩溃。
+ */
+internal fun visibleStreamingSlots(
+    slots: List<StreamingAssistantSlot>,
+    renderedIds: Set<String>,
+): List<StreamingAssistantSlot> =
+    if (renderedIds.isEmpty()) slots else slots.filter { it.messageId !in renderedIds }
 
 private fun StreamingAssistantMessage.toSlot(): StreamingAssistantSlot {
     val live = !settled
@@ -336,11 +346,7 @@ internal fun rememberStreamingTail(
             val last = reconciled.lastOrNull()
             liveReasoning.value = last?.reasoning.orEmpty()
             liveContent.value = last?.content.orEmpty()
-            val next = StreamingTailStructure(
-                slots = reconciled.map { it.toSlot() },
-                showStreaming = reconciled.any { it.content.hasVisibleContent() },
-                showReasoning = reconciled.any { it.reasoning.hasVisibleContent() }
-            )
+            val next = StreamingTailStructure(slots = reconciled.map { it.toSlot() })
             if (next != structure) structure = next
             if (current != null && canAcknowledgeStreamingAssistant(
                     current, reconciled, renderedMessages, sessionId, messagesReady
@@ -351,7 +357,9 @@ internal fun rememberStreamingTail(
         }
     }
     val current = structure
-    val last = current.slots.lastOrNull()
+    val renderedIds = remember(renderedMessages) { renderedMessages.mapTo(HashSet()) { it.id } }
+    val slots = remember(current.slots, renderedIds) { visibleStreamingSlots(current.slots, renderedIds) }
+    val last = slots.lastOrNull()
 
     // 打字机渲染进度：持有在 LazyColumn 之外，尾巴 item 滚出视口被 dispose 后进度不丢。
     val typewriter = rememberTypewriterStreamingText(
@@ -368,13 +376,13 @@ internal fun rememberStreamingTail(
         sessionKey = last?.messageId,
     )
     return StreamingTailState(
-        slots = current.slots,
+        slots = slots,
         last = last,
         typewriterRenderText = typewriter.text,
         typewriterReasoningText = typewriterReasoning.text,
-        showStreaming = current.showStreaming,
-        showReasoning = current.showReasoning,
-        renderedItemCount = chatItemCount + 1 + current.slots.sumOf {
+        showStreaming = slots.any { it.contentVisible },
+        showReasoning = slots.any { it.reasoningVisible },
+        renderedItemCount = chatItemCount + 1 + slots.sumOf {
             (if (it.contentVisible) 1 else 0) + (if (it.reasoningVisible) 1 else 0)
         }
     )
