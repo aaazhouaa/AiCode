@@ -505,16 +505,17 @@ class GitRepository @Inject constructor(
     /**
      * 某次提交改动的文件清单。用 `diff-tree --root` 以兼容无父的根提交；`--no-renames` 让重命名
      * 退化为「删除旧 + 新增新」，状态码取首字符即可复用 [com.aicode.feature.git.domain.model.GitFileChange]。
+     * 合并提交默认不输出 diff，加 `-m --first-parent` 取与第一父提交的差异（即本次合并带进来的改动）。
      * 返回空列表表示该提交无文件改动（如空提交）。
      */
     suspend fun commitFiles(hash: String): List<GitFileChange> {
         val (raw, numstatRaw) = coroutineScope {
             val statusDeferred = async {
-                git("diff-tree", "--no-commit-id", "-r", "--root", "--name-status", "--no-renames", hash)
+                git("diff-tree", "--no-commit-id", "-r", "--root", "-m", "--first-parent", "--name-status", "--no-renames", hash)
             }
             val numstatDeferred = async {
                 runCatching {
-                    git("diff-tree", "--no-commit-id", "-r", "--root", "--numstat", "--no-renames", hash)
+                    git("diff-tree", "--no-commit-id", "-r", "--root", "-m", "--first-parent", "--numstat", "--no-renames", hash)
                 }.getOrDefault("")
             }
             statusDeferred.await() to numstatDeferred.await()
