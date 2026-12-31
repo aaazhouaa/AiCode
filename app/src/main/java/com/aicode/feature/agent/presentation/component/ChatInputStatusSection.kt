@@ -73,7 +73,8 @@ internal fun ChatInputStatusSection(
             onRefresh = actions.onRefreshDashboard,
             onRefreshByButton = actions.onRefreshDashboardByButton,
             maxExpandedBodyHeight = dashboardBodyMaxHeight,
-            forceCollapse = state.forceCollapsePanels
+            forceCollapse = state.forceCollapsePanels,
+            title = state.activeProvider.name
         )
     }
 

@@ -34,8 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
 import com.aicode.R
@@ -65,7 +67,8 @@ fun ProviderDashboardBar(
     forceCollapse: Boolean = false,
     onRefreshByButton: () -> Unit = {},
     busy: Boolean = false,
-    onSubmit: ((actionId: String, formValues: Map<String, Any>) -> Unit)? = null
+    onSubmit: ((actionId: String, formValues: Map<String, Any>) -> Unit)? = null,
+    title: String = ""
 ) {
     val formState = remember { mutableStateMapOf<String, Any>() }
 
@@ -95,6 +98,16 @@ fun ProviderDashboardBar(
                 .clickable { onToggleExpanded() },
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (title.isNotBlank()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(end = Spacing.md)
+                )
+            }
+
             // 顶行始终是收起态内容：展开时它充当标题行，正文在其下方展开。
             Box(modifier = Modifier.weight(1f)) {
                 AdaptiveCardView(
@@ -182,6 +195,15 @@ fun ProviderDashboardBar(
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (title.isNotBlank()) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.weight(1f))
+                            }
                             CircularProgressIndicator(
                                 modifier = Modifier.size(14.dp),
                                 strokeWidth = 2.dp,
@@ -205,6 +227,15 @@ fun ProviderDashboardBar(
                             .clickable { onRefresh() }
                             .padding(vertical = 4.dp)
                     ) {
+                        if (title.isNotBlank()) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.weight(1f))
+                        }
                         AppIcon(
                             imageVector = FeatherIcons.AlertCircle,
                             contentDescription = null,
@@ -231,6 +262,15 @@ fun ProviderDashboardBar(
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (title.isNotBlank()) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.weight(1f))
+                        }
                         Text(
                             text = stringResource(R.string.dashboard_tap_to_query),
                             style = MaterialTheme.typography.bodySmall,
