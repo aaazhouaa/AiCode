@@ -10,9 +10,11 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewFeature
 import com.aicode.R
-import com.aicode.core.util.FileLogger
 import com.aicode.core.plugin.PluginPage
+import com.aicode.feature.plugin.runtime.PluginDevPageServerState
+import com.aicode.feature.plugin.runtime.PluginLog
 import java.io.ByteArrayInputStream
 import java.io.File
 
@@ -30,7 +32,14 @@ internal object PluginWebViewFactory {
 
     const val PAGE_BASE_URL = "https://appassets.androidplatform.net/plugin/"
 
+    /** 页面加载完成后延迟多久探一次 DOM，给 Vue 挂载留出时间。 */
+    private const val MOUNT_CHECK_DELAY_MS = 1_500L
+
+    @Volatile
+    private var providerLogged = false
+
     fun pageUrl(page: PluginPage): String {
+        PluginDevPageServerState.urlFor(page.pluginId, page.pageFile)?.let { return it }
         val version = page.pluginVersion.takeIf { it.isNotBlank() }?.let { "?v=$it" }.orEmpty()
         return PAGE_BASE_URL + page.pageFile + version
     }
@@ -71,12 +80,14 @@ internal object PluginWebViewFactory {
         onMainFrameError: () -> Unit,
         onRenderProcessGone: (WebView) -> Unit = {}
     ): WebView {
+        val hostUiHandler = HostUiAssetHandler(context) { themeVariables() }
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/plugin/", PluginPageAssetHandler(page.installDir.canonicalFile))
-            .addPathHandler("/__aicode/", HostUiAssetHandler(context) { themeVariables() })
+            .addPathHandler("/__aicode/", hostUiHandler)
             .build()
 
         return WebView(ContextThemeWrapper(context, webViewThemeRes(dark))).apply {
+            logWebViewProvider(page.pluginId)
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -89,10 +100,12 @@ internal object PluginWebViewFactory {
             setBackgroundColor(backgroundColor)
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                    FileLogger.d(
-                        "PluginWebView",
-                        "[${page.pluginId}] ${message.message()} (${message.sourceId()}:${message.lineNumber()})"
-                    )
+                    val text = "console ${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+                    when (message.messageLevel()) {
+                        ConsoleMessage.MessageLevel.ERROR -> PluginLog.e(page.pluginId, text)
+                        ConsoleMessage.MessageLevel.WARNING -> PluginLog.w(page.pluginId, text)
+                        else -> PluginLog.d(page.pluginId, text)
+                    }
                     return true
                 }
             }
@@ -100,15 +113,36 @@ internal object PluginWebViewFactory {
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: WebResourceRequest
-                ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+                ): WebResourceResponse? {
+                    // 页面开发服务器运行时，页面来自本机地址；宿主 SDK 脚本仍由宿主提供。
+                    val url = request.url
+                    val devPort = PluginDevPageServerState.get(page.pluginId)?.port
+                    val path = url.path.orEmpty()
+                    if (devPort != null && url.port == devPort && url.host == "127.0.0.1" && path.startsWith("/__aicode/")) {
+                        return hostUiHandler.handle(path.removePrefix("/__aicode/"))
+                    }
+                    return assetLoader.shouldInterceptRequest(url)
+                }
 
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
                     request: WebResourceRequest
                 ): Boolean = true
 
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    PluginLog.i(page.pluginId, "页面开始加载: $url")
+                }
+
                 override fun onPageFinished(view: WebView, url: String?) {
+                    PluginLog.i(page.pluginId, "页面加载完成: $url")
                     onPageFinished(view)
+                    view.postDelayed({
+                        runCatching {
+                            view.evaluateJavascript(MOUNT_CHECK_SCRIPT) { count ->
+                                PluginLog.i(page.pluginId, "页面挂载检查 body/#app 子节点: $count")
+                            }
+                        }
+                    }, MOUNT_CHECK_DELAY_MS)
                 }
 
                 override fun onReceivedError(
@@ -116,16 +150,37 @@ internal object PluginWebViewFactory {
                     request: WebResourceRequest,
                     error: android.webkit.WebResourceError
                 ) {
-                    if (request.isForMainFrame) onMainFrameError()
+                    if (!request.isForMainFrame) {
+                        // 浏览器会自动请求 favicon.ico，虚拟域不提供，失败属预期，不记。
+                        if (request.url.lastPathSegment == "favicon.ico") return
+                        PluginLog.w(
+                            page.pluginId,
+                            "资源加载失败: ${request.url} errorCode=${error.errorCode} ${error.description}"
+                        )
+                        return
+                    }
+                    PluginLog.e(
+                        page.pluginId,
+                        "页面主框架加载失败: ${request.url} errorCode=${error.errorCode} ${error.description}"
+                    )
+                    onMainFrameError()
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    errorResponse: WebResourceResponse
+                ) {
+                    PluginLog.w(page.pluginId, "资源 HTTP ${errorResponse.statusCode}: ${request.url}")
                 }
 
                 override fun onRenderProcessGone(
                     view: WebView?,
                     detail: android.webkit.RenderProcessGoneDetail?
                 ): Boolean {
-                    FileLogger.e(
-                        "PluginWebView",
-                        "[${page.pluginId}] 渲染进程退出: didCrash=${detail?.didCrash()}"
+                    PluginLog.e(
+                        page.pluginId,
+                        "渲染进程退出: didCrash=${detail?.didCrash()}"
                     )
                     if (view != null) {
                         (view.parent as? android.view.ViewGroup)?.removeView(view)
@@ -148,6 +203,23 @@ internal object PluginWebViewFactory {
 
     fun webViewThemeRes(dark: Boolean): Int =
         if (dark) R.style.Theme_AICode_WebView_Dark else R.style.Theme_AICode_WebView
+
+    /** 每个进程只记一次：设备实际使用的 WebView 实现与版本，排查厂商内核白屏时的第一手信息。 */
+    private fun logWebViewProvider(pluginId: String) {
+        if (providerLogged) return
+        providerLogged = true
+        val pkg = runCatching { WebView.getCurrentWebViewPackage() }.getOrNull()
+        val listener = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        PluginLog.i(
+            pluginId,
+            "WebView 实现: ${pkg?.packageName} ${pkg?.versionName}，WebMessageListener=$listener"
+        )
+    }
+
+    /** 返回 `body/#app` 的子节点数；#app 为 0 说明页面框架没有挂载，-1 表示页面没有 #app 根节点。 */
+    private const val MOUNT_CHECK_SCRIPT =
+        "(function(){var a=document.getElementById('app');" +
+            "return document.body.childElementCount+'/'+(a?a.childElementCount:-1)})()"
 
     private class PluginPageAssetHandler(private val root: File) : WebViewAssetLoader.PathHandler {
         override fun handle(path: String): WebResourceResponse? {

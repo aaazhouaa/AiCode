@@ -2,24 +2,10 @@ package com.aicode.core.theme
 
 import android.content.Context
 import android.graphics.BitmapFactory
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -30,10 +16,40 @@ enum class ThemeIconRole { NORMAL, MUTED, SELECTED }
 /** [file] 由宿主校验并存入应用私有主题目录，替换图标时使用新路径。 */
 data class ThemeIconEntry(val bitmap: ImageBitmap? = null, val file: File? = null, val tint: Color? = null)
 
+data class ThemeProviderIconEntry(val keywords: List<String>, val entry: ThemeIconEntry)
+
+data class ThemeFileIconEntry(
+    val entry: ThemeIconEntry,
+    val extensions: Set<String> = emptySet(),
+    val names: Set<String> = emptySet(),
+    val directory: Boolean = false
+)
+
 data class ThemeIconSet(
     val entries: Map<String, ThemeIconEntry> = emptyMap(),
+    val glyphs: Map<String, ThemeIconEntry> = emptyMap(),
+    val providerIcons: List<ThemeProviderIconEntry> = emptyList(),
+    val fileIcons: List<ThemeFileIconEntry> = emptyList(),
     val colors: Map<ThemeIconRole, Color> = emptyMap()
 )
+
+/** 按列表顺序返回第一个命中候选文本（不区分大小写的子串）的供应商图标。 */
+fun ThemeIconSet.findProviderIcon(candidates: List<String>): ThemeIconEntry? = providerIcons.firstOrNull { item ->
+    item.keywords.any { keyword -> keyword.isNotEmpty() && candidates.any { it.contains(keyword, ignoreCase = true) } }
+}?.entry
+
+/** 目录只匹配 directory 项；文件先按精确文件名、再按扩展名（均不区分大小写），类内按数组顺序。 */
+fun ThemeIconSet.findFileIcon(name: String, isDirectory: Boolean): ThemeIconEntry? {
+    if (isDirectory) return fileIcons.firstOrNull { it.directory }?.entry
+    val lower = name.lowercase()
+    fileIcons.firstOrNull { lower in it.names }?.let { return it.entry }
+    val dot = lower.lastIndexOf('.')
+    if (dot in 0 until lower.lastIndex) {
+        val ext = lower.substring(dot + 1)
+        fileIcons.firstOrNull { ext in it.extensions }?.let { return it.entry }
+    }
+    return null
+}
 
 val LocalThemeIcons = compositionLocalOf { ThemeIconSet() }
 
@@ -57,6 +73,7 @@ val THEME_ICON_KEYS: Set<String> = STARTUP_THEME_ICON_KEYS + setOf(
     "drawer.clearSearch",
     "drawer.addFolder",
     "drawer.refreshFiles",
+    "editor.tab.close",
     "settings.general",
     "settings.appearance",
     "settings.terminal",
@@ -82,49 +99,9 @@ val THEME_ICON_KEYS: Set<String> = STARTUP_THEME_ICON_KEYS + setOf(
     "settings.log",
     "settings.userGuide",
     "settings.onboarding",
+    "settings.sponsor",
     "settings.about"
 )
-
-@Composable
-fun ThemeIcon(
-    key: String,
-    imageVector: ImageVector,
-    contentDescription: String?,
-    modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
-    role: ThemeIconRole = ThemeIconRole.NORMAL,
-    /** 显式指定图标绘制尺寸；不传时矢量图标按 imageVector 固有尺寸、位图图标按 imageVector 默认尺寸。 */
-    size: Dp? = null
-) {
-    val icons = LocalThemeIcons.current
-    val entry = icons.entries[key]
-    val iconTint = entry?.tint ?: icons.colors[role] ?: tint
-    val bitmap = entry?.bitmap ?: entry?.file?.let { file ->
-        val context = LocalContext.current
-        var decoded by remember(context, file) { mutableStateOf<ImageBitmap?>(null) }
-        LaunchedEffect(context, file) {
-            decoded = loadThemeIconBitmap(context, file)
-        }
-        decoded
-    }
-    if (bitmap != null) {
-        Icon(
-            bitmap = bitmap,
-            contentDescription = contentDescription,
-            // 位图的固有大小是像素，不能让它撑开默认按 vector 尺寸布局的按钮。
-            modifier = if (size != null) modifier.size(size)
-            else modifier.size(imageVector.defaultWidth, imageVector.defaultHeight),
-            tint = iconTint
-        )
-    } else {
-        Icon(
-            imageVector = imageVector,
-            contentDescription = contentDescription,
-            modifier = if (size != null) modifier.size(size) else modifier,
-            tint = iconTint
-        )
-    }
-}
 
 private const val MAX_THEME_ICON_BYTES = 256L * 1024
 private const val MAX_THEME_ICON_EDGE = 256

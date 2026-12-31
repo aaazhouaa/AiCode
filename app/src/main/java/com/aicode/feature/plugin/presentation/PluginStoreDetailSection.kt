@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -18,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +55,7 @@ import compose.icons.feathericons.Github
 import compose.icons.feathericons.Globe
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.Server
+import com.aicode.core.ui.AppIcon
 
 @Composable
 internal fun PluginStoreDetailSection(
@@ -109,6 +110,7 @@ internal fun PluginStoreDetailSection(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = Spacing.lg)
                 .padding(top = Spacing.md, bottom = contentBottomPadding)
         ) {
@@ -314,7 +316,8 @@ private fun StoreInstallBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                .padding(horizontal = Spacing.lg, vertical = Spacing.md)
+                .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             if (error != null) {
@@ -322,7 +325,7 @@ private fun StoreInstallBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
                 ) {
-                    Icon(
+                    AppIcon(
                         imageVector = FeatherIcons.AlertCircle,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,

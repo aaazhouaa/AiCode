@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -59,6 +59,7 @@ import androidx.compose.ui.zIndex
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.feature.editor.data.EditorSettings
 import com.aicode.feature.editor.domain.model.EditorShortcutActionKind
@@ -75,6 +76,7 @@ import compose.icons.feathericons.Plus
 import compose.icons.feathericons.Settings
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import com.aicode.core.ui.AppIcon
 
 /**
  * 快捷功能栏的二级设置页：分组标签 + 当前分组的按键列表，支持新增、编辑、删除和长按拖动排序。
@@ -158,6 +160,7 @@ fun EditorShortcutBarSettingsScreen(
 
     Scaffold(
         containerColor = settingsPageBackground(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.editor_shortcut_bar_title)) },
@@ -167,7 +170,7 @@ fun EditorShortcutBarSettingsScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(
+                        AppIcon(
                             FeatherIcons.ArrowLeft,
                             contentDescription = stringResource(R.string.common_back)
                         )
@@ -177,14 +180,14 @@ fun EditorShortcutBarSettingsScreen(
                     IconButton(
                         onClick = { itemEditor = ShortcutItemEditorState(activeGroup.id, null) }
                     ) {
-                        Icon(
+                        AppIcon(
                             FeatherIcons.Plus,
                             contentDescription = stringResource(R.string.editor_shortcut_add_item)
                         )
                     }
                     Box {
                         IconButton(onClick = { showOverflow = true }) {
-                            Icon(
+                            AppIcon(
                                 FeatherIcons.MoreVertical,
                                 contentDescription = stringResource(R.string.editor_shortcut_more)
                             )
@@ -254,7 +257,7 @@ fun EditorShortcutBarSettingsScreen(
                         start = Spacing.lg,
                         end = Spacing.lg,
                         top = Spacing.sm,
-                        bottom = Spacing.xl
+                        bottom = Spacing.xl + rememberNavigationBarBottomInset()
                     )
                 ) {
                     itemsIndexed(
@@ -495,7 +498,7 @@ private fun ShortcutGroupTabRow(
             }
         }
         IconButton(onClick = onManageGroups) {
-            Icon(
+            AppIcon(
                 FeatherIcons.Settings,
                 contentDescription = stringResource(R.string.editor_shortcut_manage_groups),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -564,7 +567,7 @@ private fun ShortcutItemRow(
                     .semantics { contentDescription = reorderHint },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
+                AppIcon(
                     FeatherIcons.Menu,
                     contentDescription = null,
                     tint = MaterialTheme.semanticColors.subtleText,
@@ -602,7 +605,7 @@ private fun ShortcutItemPreview(item: EditorShortcutBarItem) {
         } else {
             val icon = item.action.kind.icon()
             if (icon != null) {
-                Icon(
+                AppIcon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,

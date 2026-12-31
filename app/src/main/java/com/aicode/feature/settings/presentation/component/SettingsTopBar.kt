@@ -9,7 +9,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,17 +48,18 @@ import compose.icons.feathericons.Share2
 import compose.icons.feathericons.Trash2
 import com.aicode.feature.onboarding.domain.OnboardingStep
 import com.aicode.feature.onboarding.presentation.onboardingTarget
-import androidx.activity.result.ActivityResultLauncher
 import com.aicode.feature.plugin.domain.InstalledPlugin
 import com.aicode.feature.execution.domain.DownloadedImageRecord
 import com.aicode.feature.settings.presentation.LogViewerUiState
+import com.aicode.feature.settings.presentation.LogSourceFilter
 import com.aicode.feature.settings.presentation.SettingsLogViewer
 import com.aicode.feature.settings.presentation.StorageViewModel
 import androidx.compose.runtime.getValue
 import com.aicode.core.ui.settingsPageBackground
+import com.aicode.core.ui.AppIcon
 
 /** 插件包选择器接受的类型：部分文件管理器会把 .zip 报成 octet-stream。 */
-private val PluginPackageMimeTypes = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+internal val PluginPackageMimeTypes = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
 
 /** 顶栏渲染所需的只读数据。 */
 internal data class SettingsTopBarState(
@@ -82,7 +82,6 @@ internal data class SettingsTopBarState(
     val viewModel: SettingsViewModel,
     val pluginController: PluginSettingsController,
     val logViewer: SettingsLogViewer,
-    val pluginZipLauncher: ActivityResultLauncher<Array<String>>,
     val onNavigateBack: () -> Unit
 )
 
@@ -136,7 +135,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 if (parent != null) section = parent else onNavigateBack()
                             }
                         ) {
-                            Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
+                            AppIcon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                         }
                     }
                 },
@@ -144,7 +143,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                     when (current) {
                         SettingsSection.ThemePacks -> {
                             IconButton(onClick = { showResetAppearance = true }, enabled = !appearanceBusy) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.RotateCcw,
                                     contentDescription = stringResource(R.string.appearance_pack_reset_title),
                                     modifier = Modifier.size(22.dp)
@@ -162,7 +161,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 },
                                 modifier = Modifier.onboardingTarget(OnboardingStep.PROVIDER_ADD)
                             ) {
-                                Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.settings_add_provider))
+                                AppIcon(FeatherIcons.Plus, contentDescription = stringResource(R.string.settings_add_provider))
                             }
                         }
                         SettingsSection.Mcp -> {
@@ -173,7 +172,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 if (mcpReloading) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 } else {
-                                    Icon(
+                                    AppIcon(
                                         FeatherIcons.RefreshCw,
                                         contentDescription = stringResource(R.string.settings_reconnect),
                                         tint = MaterialTheme.colorScheme.onBackground,
@@ -182,7 +181,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 }
                             }
                             IconButton(onClick = { showMcpAddSheet = true }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Plus,
                                     contentDescription = stringResource(R.string.settings_add_mcp_server),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -192,7 +191,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                         }
                         SettingsSection.Container -> {
                             IconButton(onClick = { showContainerAnnouncement = true }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Info,
                                     contentDescription = stringResource(R.string.container_announcement_title),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -200,7 +199,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 )
                             }
                             IconButton(onClick = { section = SettingsSection.ContainerDownloads }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Download,
                                     contentDescription = stringResource(R.string.container_download_image),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -208,7 +207,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 )
                             }
                             IconButton(onClick = { showContainerAddSheet = true }) {
-                                Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.container_add_image))
+                                AppIcon(FeatherIcons.Plus, contentDescription = stringResource(R.string.container_add_image))
                             }
                         }
                         SettingsSection.ContainerDownloads -> {
@@ -216,7 +215,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 SelectionToggleAction(selectionFor(SettingsSection.ContainerDownloads))
                             }
                             IconButton(onClick = { showImageSourceSheet = true }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Globe,
                                     contentDescription = stringResource(R.string.container_download_current_source_title),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -231,7 +230,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                             IconButton(onClick = {
                                 showSkillAddSheet = true
                             }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Plus,
                                     contentDescription = stringResource(R.string.skills_add),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -246,7 +245,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                     skillEditorReturn = SettingsSection.SkillDetail
                                     section = SettingsSection.SkillEditor
                                 }) {
-                                    Icon(
+                                    AppIcon(
                                         FeatherIcons.Edit2,
                                         contentDescription = stringResource(R.string.skills_edit),
                                         tint = MaterialTheme.colorScheme.onBackground,
@@ -264,7 +263,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 subAgentEditorReturn = SettingsSection.SubAgents
                                 section = SettingsSection.SubAgentEditor
                             }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Plus,
                                     contentDescription = stringResource(R.string.subagent_add),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -279,7 +278,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                     subAgentEditorReturn = SettingsSection.SubAgentDetail
                                     section = SettingsSection.SubAgentEditor
                                 }) {
-                                    Icon(
+                                    AppIcon(
                                         FeatherIcons.Edit2,
                                         contentDescription = stringResource(R.string.subagent_edit),
                                         tint = MaterialTheme.colorScheme.onBackground,
@@ -291,15 +290,15 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                         SettingsSection.Plugins -> {
                             pluginController.RuntimeStatusAction()
                             IconButton(onClick = { showPluginSettingsSheet = true }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Settings,
                                     contentDescription = stringResource(R.string.plugins_settings_title),
                                     tint = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
-                            IconButton(onClick = { pluginZipLauncher.launch(PluginPackageMimeTypes) }) {
-                                Icon(
+                            IconButton(onClick = { showPluginAddSheet = true }) {
+                                AppIcon(
                                     FeatherIcons.Plus,
                                     contentDescription = stringResource(R.string.plugins_import),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -307,9 +306,33 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 )
                             }
                         }
-                        SettingsSection.PluginDetail -> selectedPlugin?.let {
+                        SettingsSection.PluginDetail -> selectedPlugin?.let { plugin ->
+                            plugin.record.devDirName?.let { dirName ->
+                                IconButton(onClick = { pluginController.reloadDevelopment(dirName) }) {
+                                    AppIcon(
+                                        FeatherIcons.RefreshCw,
+                                        contentDescription = stringResource(R.string.plugins_dev_reload),
+                                        tint = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    logReturnSection = SettingsSection.PluginDetail
+                                    logViewer.refreshLogs(sourceFilter = LogSourceFilter.Plugin(plugin.id))
+                                    section = SettingsSection.Log
+                                }
+                            ) {
+                                AppIcon(
+                                    FeatherIcons.FileText,
+                                    contentDescription = stringResource(R.string.plugins_view_logs),
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                             IconButton(onClick = { showPluginUninstallConfirm = true }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Trash2,
                                     contentDescription = stringResource(R.string.plugins_uninstall),
                                     tint = MaterialTheme.colorScheme.error,
@@ -320,7 +343,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                         SettingsSection.Log -> {
                             Box {
                                 IconButton(onClick = { showLogShareMenu = true }) {
-                                    Icon(
+                                    AppIcon(
                                         FeatherIcons.Share2,
                                         contentDescription = stringResource(R.string.log_share),
                                         tint = MaterialTheme.colorScheme.onBackground,
@@ -334,7 +357,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.log_share_current)) },
                                         leadingIcon = {
-                                            Icon(FeatherIcons.FileText, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            AppIcon(FeatherIcons.FileText, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
                                         enabled = logViewerState.selectedFileName != null,
                                         onClick = {
@@ -354,7 +377,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.log_share_all_zip)) },
                                         leadingIcon = {
-                                            Icon(FeatherIcons.Package, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            AppIcon(FeatherIcons.Package, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
                                         onClick = {
                                             showLogShareMenu = false
@@ -373,7 +396,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 }
                             }
                             IconButton(onClick = { logViewer.refreshLogs() }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.RefreshCw,
                                     contentDescription = stringResource(R.string.settings_refresh_logs),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -382,7 +405,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                             }
                             Box {
                                 IconButton(onClick = { showLogMoreMenu = true }) {
-                                    Icon(
+                                    AppIcon(
                                         FeatherIcons.MoreVertical,
                                         contentDescription = stringResource(R.string.log_more_actions),
                                         tint = MaterialTheme.colorScheme.onBackground,
@@ -396,7 +419,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.log_path_info)) },
                                         leadingIcon = {
-                                            Icon(FeatherIcons.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            AppIcon(FeatherIcons.Info, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
                                         onClick = {
                                             showLogMoreMenu = false
@@ -406,7 +429,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.log_clear_current)) },
                                         leadingIcon = {
-                                            Icon(FeatherIcons.Trash2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            AppIcon(FeatherIcons.Trash2, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
                                         enabled = logViewerState.files.isNotEmpty(),
                                         onClick = {
@@ -422,7 +445,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                             )
                                         },
                                         leadingIcon = {
-                                            Icon(
+                                            AppIcon(
                                                 FeatherIcons.Trash2,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.error,
@@ -439,7 +462,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                         }
                         SettingsSection.TokenStats -> {
                             IconButton(onClick = { showResetTokenStats = true }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Trash2,
                                     contentDescription = stringResource(R.string.settings_token_stats_reset),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -453,7 +476,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 memoryEditorReturn = SettingsSection.Memory
                                 section = SettingsSection.MemoryEditor
                             }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Plus,
                                     contentDescription = stringResource(R.string.memory_add),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -467,7 +490,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 memoryEditorReturn = SettingsSection.MemoryDetail
                                 section = SettingsSection.MemoryEditor
                             }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Edit2,
                                     contentDescription = stringResource(R.string.memory_edit),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -475,7 +498,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 )
                             }
                             IconButton(onClick = { memoryToDelete = memory }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Trash2,
                                     contentDescription = stringResource(R.string.memory_delete),
                                     tint = MaterialTheme.colorScheme.error,
@@ -495,7 +518,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                             )
                             // 帮助入口只保留这一个：原来「+」弹层里的帮助项与它重复，弹层已去掉。
                             IconButton(onClick = { showPromptsAnnouncement = true }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Info,
                                     contentDescription = stringResource(R.string.prompts_help),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -504,7 +527,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                             }
                             // 重置：清空自定义提示词，各编号回落到内置（排在「+」左侧）。
                             IconButton(onClick = { showResetPrompts = true }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.RotateCcw,
                                     contentDescription = stringResource(R.string.prompts_reset_custom),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -517,7 +540,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 promptEditorReturn = SettingsSection.Prompts
                                 section = SettingsSection.PromptEditor
                             }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Plus,
                                     contentDescription = stringResource(R.string.prompts_add_prompt),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -531,7 +554,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                                 promptEditorReturn = SettingsSection.PromptDetail
                                 section = SettingsSection.PromptEditor
                             }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Edit2,
                                     contentDescription = stringResource(R.string.subagent_edit),
                                     tint = MaterialTheme.colorScheme.onBackground,
@@ -541,7 +564,7 @@ internal fun SettingsTopBar(state: SettingsTopBarState, ui: SettingsUiState) {
                         }
                         SettingsSection.Storage -> {
                             IconButton(onClick = { storageViewModel?.refresh() }) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.RefreshCw,
                                     contentDescription = stringResource(R.string.storage_refresh),
                                     tint = MaterialTheme.colorScheme.onBackground,

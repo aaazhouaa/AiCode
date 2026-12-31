@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.aicode.R
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.AppSwitch
 import com.aicode.core.ui.BatchDeleteConfirmDialog
@@ -61,6 +61,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.aicode.core.ui.SettingsGroup
 import com.aicode.core.ui.SettingsRow
+import com.aicode.core.ui.AppIcon
 
 /**
  * 编辑目标：区分「新建」与「编辑既有编号」。
@@ -193,6 +194,7 @@ private fun PromptList(
         localFragments = localFragments.toMutableList().apply { add(to.index, removeAt(from.index)) }
     }
     val hapticFeedback = LocalHapticFeedback.current
+    val navBottom = rememberNavigationBarBottomInset()
 
     LazyColumn(
         state = listState,
@@ -201,7 +203,7 @@ private fun PromptList(
             .padding(horizontal = Spacing.lg),
         contentPadding = PaddingValues(
             top = Spacing.xs,
-            bottom = if (selection.isActive) 88.dp else Spacing.xl
+            bottom = (if (selection.isActive) 88.dp else Spacing.xl) + navBottom
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -302,7 +304,7 @@ private fun PromptRow(
                         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    AppIcon(
                         imageVector = FeatherIcons.FileText,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -333,7 +335,7 @@ private fun PromptRow(
             Spacer(modifier = Modifier.width(Spacing.sm))
             SourceBadge(fragment.source)
             Spacer(modifier = Modifier.width(Spacing.xs))
-            Icon(
+            AppIcon(
                 imageVector = FeatherIcons.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.semanticColors.subtleText,

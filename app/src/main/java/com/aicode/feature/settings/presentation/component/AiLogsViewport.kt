@@ -24,7 +24,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,6 +51,7 @@ import com.aicode.R
 import com.aicode.core.theme.LogLevelColors
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.util.LogLevel
 import com.aicode.feature.settings.presentation.AiLogBlock
@@ -65,6 +65,7 @@ import compose.icons.feathericons.Copy
 import compose.icons.feathericons.FileText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.aicode.core.ui.AppIcon
 
 /**
  * AI 请求日志卡片视口：
@@ -178,10 +179,11 @@ internal fun AiLogsViewport(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         )
 
+        val navBottom = rememberNavigationBarBottomInset()
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Spacing.sm, end = Spacing.sm, top = Spacing.sm, bottom = 76.dp),
+            contentPadding = PaddingValues(start = Spacing.sm, end = Spacing.sm, top = Spacing.sm, bottom = 76.dp + navBottom),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             items(blocks.reversed(), key = { it.seq }) { block ->
@@ -328,7 +330,7 @@ private fun AiLogBlockCard(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
-                Icon(
+                AppIcon(
                     imageVector = if (expanded) FeatherIcons.ChevronUp else FeatherIcons.ChevronDown,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -395,7 +397,7 @@ private fun AiLogBlockCard(
                             horizontalArrangement = Arrangement.End
                         ) {
                             TextButton(onClick = onOpenDetail) {
-                                Icon(FeatherIcons.FileText, contentDescription = null, modifier = Modifier.size(14.dp))
+                                AppIcon(FeatherIcons.FileText, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = stringResource(R.string.log_view_detail),
@@ -450,7 +452,7 @@ private fun AiLogSectionBlock(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
+                    AppIcon(
                         if (copied) FeatherIcons.Check else FeatherIcons.Copy,
                         contentDescription = null,
                         tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

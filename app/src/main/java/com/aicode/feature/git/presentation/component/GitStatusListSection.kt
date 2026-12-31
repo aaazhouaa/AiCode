@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.ChevronRotationStyle
 import com.aicode.core.ui.ExpandableChevronIcon
@@ -52,6 +52,7 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.GitBranch
 import compose.icons.feathericons.Minus
 import compose.icons.feathericons.Plus
+import com.aicode.core.ui.AppIcon
 
 /** 状态列表区域的 git 操作回调。 */
 internal class StatusListActions(
@@ -100,10 +101,11 @@ internal fun StatusListSection(
     // 状态页可能包含上千个文件行：外层必须是懒加载列表，否则首帧会一次性组合全部行把主线程卡死。
     // 分组卡片外观靠逐行拼接实现（见 [FileGroupRow]），未跟踪目录的子文件展平进主列表——
     // LazyColumn 内嵌纵向 LazyColumn 会因无限高约束直接抛异常。
+    val navBottom = rememberNavigationBarBottomInset()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = 70.dp)
+        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = 70.dp + navBottom)
     ) {
         item(key = "overview") { StatusOverview(status = s, clean = clean) }
 
@@ -316,7 +318,7 @@ private fun StatusOverview(status: GitStatus?, clean: Boolean) {
     ) {
         Column(modifier = Modifier.padding(Spacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                AppIcon(
                     FeatherIcons.GitBranch,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
@@ -526,7 +528,7 @@ private fun FileRow(
         }
         Spacer(Modifier.width(Spacing.sm))
         IconButton(onClick = onAction, enabled = enabled) {
-            Icon(
+            AppIcon(
                 actionIcon,
                 contentDescription = actionDesc,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -589,7 +591,7 @@ private fun UntrackedDirRow(
             )
         }
         IconButton(onClick = onStage, enabled = enabled) {
-            Icon(
+            AppIcon(
                 FeatherIcons.Plus,
                 contentDescription = stringResource(R.string.git_stage),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -181,7 +181,7 @@ fun SelectionToggleAction(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
+            AppIcon(
                 FeatherIcons.CheckSquare,
                 contentDescription = contentDescription,
                 tint = when {
@@ -215,6 +215,7 @@ fun FloatingSelectionBar(
         if (allSelected) R.string.common_deselect_all else R.string.common_select_all
     ),
     outerPadding: PaddingValues = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md),
+    applyNavigationBarPadding: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     BackHandler(enabled = visible) { onExit() }
@@ -231,6 +232,7 @@ fun FloatingSelectionBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(outerPadding)
+                .then(if (applyNavigationBarPadding) Modifier.navigationBarsPadding() else Modifier)
                 .shadow(
                     elevation = 6.dp,
                     shape = shape,
@@ -247,7 +249,7 @@ fun FloatingSelectionBar(
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                 if (showCloseButton) {
                     IconButton(onClick = onExit, modifier = Modifier.size(32.dp)) {
-                        Icon(
+                        AppIcon(
                             FeatherIcons.X,
                             contentDescription = stringResource(R.string.common_cancel),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -309,7 +311,7 @@ fun SelectionActionButton(
                 )
                 Spacer(Modifier.width(Spacing.xs))
             } else if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp))
+                AppIcon(icon, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(Spacing.xs))
             }
             Text(
@@ -360,7 +362,7 @@ fun SelectionActionIconButton(
     tint: Color = MaterialTheme.colorScheme.primary
 ) {
     IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(36.dp)) {
-        Icon(
+        AppIcon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (enabled) tint else tint.copy(alpha = 0.38f),

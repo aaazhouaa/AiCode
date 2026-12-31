@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -46,12 +46,16 @@ import com.aicode.core.ui.MarkdownContent
 import com.aicode.feature.agent.domain.provider.model.CodeBlockElement
 import com.aicode.feature.agent.domain.provider.model.MarkdownBlockElement
 import com.aicode.feature.settings.domain.parser.AdaptiveCardParser
+import com.aicode.core.ui.AppIcon
+
+private const val BADGE_FONT_SP = 11f
 
 @Composable
 internal fun RenderTextBlock(
     element: TextBlockElement,
     isCompact: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fillWidth: Boolean = true
 ) {
     val textColor = resolveColor(element.color, isSubtle = element.isSubtle)
     val fontSize = element.fontSizeSp?.sp
@@ -64,7 +68,7 @@ internal fun RenderTextBlock(
         "justify" -> TextAlign.Justify
         else -> TextAlign.Start
     }
-    val textModifier = if (element.horizontalAlignment != null) {
+    val textModifier = if (fillWidth && element.horizontalAlignment != null) {
         modifier.fillMaxWidth()
     } else {
         modifier
@@ -80,6 +84,7 @@ internal fun RenderTextBlock(
         fontWeight = fontWeight,
         color = textColor,
         textAlign = textAlign,
+        textDecoration = if (element.strike) TextDecoration.LineThrough else null,
         maxLines = element.maxLines ?: if (isCompact) 1 else 3,
         overflow = TextOverflow.Ellipsis
     )
@@ -297,6 +302,7 @@ internal fun RenderBadge(
     modifier: Modifier = Modifier
 ) {
     val (bgColor, borderColor) = resolveContainerColors(element.style)
+    val fontSize = (element.fontSizeSp ?: BADGE_FONT_SP).sp
     val textColor = when (element.style) {
         ContainerStyle.GOOD -> MaterialTheme.semanticColors.success
         ContainerStyle.WARNING -> MaterialTheme.semanticColors.warning
@@ -309,7 +315,7 @@ internal fun RenderBadge(
         modifier = modifier
             .clip(RoundedCornerShape(Radius.xs))
             .background(bgColor)
-            .border(1.dp, borderColor, RoundedCornerShape(Radius.xs))
+            .then(if (element.border) Modifier.border(1.dp, borderColor, RoundedCornerShape(Radius.xs)) else Modifier)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -319,16 +325,16 @@ internal fun RenderBadge(
         ) {
             val iconVector = element.icon?.let { resolveIcon(it) }
             if (iconVector != null) {
-                Icon(
+                AppIcon(
                     imageVector = iconVector,
                     contentDescription = null,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(fontSize.value.dp),
                     tint = textColor
                 )
             }
             Text(
                 text = element.text,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSize),
                 fontWeight = FontWeight.SemiBold,
                 color = textColor
             )

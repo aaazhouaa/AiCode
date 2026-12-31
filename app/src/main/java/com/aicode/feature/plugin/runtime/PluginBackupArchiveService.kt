@@ -2,9 +2,9 @@ package com.aicode.feature.plugin.runtime
 
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.plugin.data.PluginBackupPermissionRepository
+import com.aicode.feature.plugin.domain.HookEventSpec
 import com.aicode.feature.plugin.domain.InstalledPlugin
 import com.aicode.feature.plugin.domain.PluginHook
-import com.aicode.feature.plugin.domain.PluginHookEvents
 import com.aicode.feature.plugin.domain.PluginHookModes
 import com.aicode.feature.plugin.domain.PluginHostPaths
 import com.aicode.feature.plugin.domain.PluginManager
@@ -61,7 +61,7 @@ class PluginBackupArchiveService @Inject constructor(
                     continue
                 }
                 val hooks = plugin.content.hooks.filter {
-                    it.event == PluginHookEvents.BACKUP_EXPORT_BEFORE && it.mode == PluginHookModes.OBSERVE
+                    it.event == HookEventSpec.BACKUP_EXPORT_BEFORE.event && it.mode == PluginHookModes.OBSERVE
                 }
                 if (hooks.isEmpty()) continue
                 val directory = stagingDir(plugin.id, EXPORT_DIR)
@@ -77,7 +77,7 @@ class PluginBackupArchiveService @Inject constructor(
                     cleanupDirectory(directory)
                     throw e
                 } catch (e: Exception) {
-                    FileLogger.w(TAG, "插件导出暂存失败: ${plugin.id}", e)
+                    PluginLog.w(plugin.id, "插件导出暂存失败", e)
                     cleanupDirectory(directory)
                 }
             }
@@ -115,7 +115,7 @@ class PluginBackupArchiveService @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            FileLogger.w(TAG, "准备插件导入暂存目录失败: $pluginId", e)
+            PluginLog.w(pluginId, "准备插件导入暂存目录失败", e)
             null
         }
     }
@@ -142,7 +142,7 @@ class PluginBackupArchiveService @Inject constructor(
                         fileAccess.listFilesRecursive(directory, MAX_DEPTH)
                     }.getOrDefault(emptyList())
                     val hooks = plugin.content.hooks.filter {
-                        it.event == PluginHookEvents.BACKUP_IMPORT_FINISHED && it.mode == PluginHookModes.OBSERVE
+                        it.event == HookEventSpec.BACKUP_IMPORT_FINISHED.event && it.mode == PluginHookModes.OBSERVE
                     }
                     if (plugin.isActive && plugin.content.backup != null && plugin.id in granted &&
                         files.isNotEmpty() && hooks.isNotEmpty()
@@ -157,7 +157,7 @@ class PluginBackupArchiveService @Inject constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    FileLogger.w(TAG, "插件导入恢复失败: ${plugin.id}", e)
+                    PluginLog.w(plugin.id, "插件导入恢复失败", e)
                 } finally {
                     cleanupDirectory(directory)
                 }
@@ -194,7 +194,7 @@ class PluginBackupArchiveService @Inject constructor(
         val logs = (result as? JsonObject)?.get("logs") as? JsonArray ?: return
         logs.take(MAX_LOG_LINES).forEach { item ->
             val text = (item as? JsonPrimitive)?.contentOrNull?.take(MAX_LOG_CHARS) ?: return@forEach
-            FileLogger.i(TAG, "[${plugin.id}/${hook.localId}] $text")
+            PluginLog.i(plugin.id, "[${hook.localId}] $text")
         }
     }
 

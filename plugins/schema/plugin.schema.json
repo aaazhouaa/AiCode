@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/jieapi/AiCode/plugins/schema/plugin.schema.json",
   "title": "AiCode 插件清单 plugin.json",
-  "description": "字段与宿主 PluginManifestParser 一致。解析器同样拒绝未知字段，所以每一层都是 additionalProperties: false——写错字段名在编辑器里就会红线，不用装上去试。改清单字段时必须同步改本文件与 PluginManifestParser。",
+  "description": "字段与宿主 PluginManifestParser 的已知字段一致。宿主对未知字段与未知贡献类型按前向兼容忽略；本 Schema 用 additionalProperties: false 严格标出未知字段，以便在编辑器里发现拼写错误。改清单字段时必须同步改本文件与 PluginManifestParser。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -192,6 +192,27 @@
               "when": { "$ref": "#/$defs/uiEntryWhen" }
             }
           }
+        },
+        "dashboards": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "handler"],
+            "properties": {
+              "id": { "$ref": "#/$defs/localId" },
+              "handler": { "$ref": "#/$defs/handlerName" },
+              "refreshOn": {
+                "type": "array",
+                "maxItems": 5,
+                "uniqueItems": true,
+                "items": { "$ref": "#/$defs/dashboardRefreshReason" },
+                "description": "订阅的刷新时机；缺省为 session、done、manual、button。"
+              }
+            }
+          },
+          "description": "聊天输入框上方的自定义面板：handler 经 dashboard.invoke 返回 Adaptive Card，按钮可回调同一 handler；需要 runtime。"
         },
         "workspaceTools": {
           "type": "array",
@@ -627,13 +648,17 @@
         "settings.help",
         "drawer.footer",
         "chat.header.menu",
+        "chat.input.toolbar",
         "chat.welcome",
         "chat.session.menu",
         "files.tree.menu",
         "editor.selection.menu",
         "backup.data"
       ],
-      "description": "宿主挂载点，取值见 PluginUiSlots。files.tree.menu 与 editor.selection.menu 只接受动作入口，backup.data 只接受数据选项。"
+      "description": "宿主挂载点，取值见 PluginUiSlots。files.tree.menu、editor.selection.menu 与 chat.input.toolbar 只接受动作入口，backup.data 只接受数据选项。"
+    },
+    "dashboardRefreshReason": {
+      "enum": ["session", "llm", "done", "manual", "button"]
     },
     "hookEvent": {
       "enum": [
@@ -642,11 +667,22 @@
         "workspace.changed",
         "chat.session.created",
         "chat.session.selected",
+        "chat.session.deleted",
+        "chat.session.rewound",
         "chat.model.changed",
+        "chat.reasoning_effort.changed",
         "chat.mode.changed",
         "chat.messages.changed",
+        "chat.queue.changed",
+        "chat.message.edited",
+        "chat.messages.deleted",
         "chat.approval.changed",
-        "chat.message.display",
+        "plugin.installed",
+        "plugin.uninstalled",
+        "plugin.enabled",
+        "plugin.disabled",
+        "provider.model.added",
+        "provider.model.removed",
         "agent.run.started",
         "agent.run.finished",
         "agent.request.started",
@@ -657,15 +693,12 @@
         "agent.tool.before",
         "agent.tool.after",
         "agent.http.before",
+        "chat.message.display",
         "agent.permission.review",
-        "plugin.installed",
-        "plugin.uninstalled",
-        "plugin.enabled",
-        "plugin.disabled",
         "backup.export.before",
         "backup.import.finished"
       ],
-      "description": "生命周期事件，取值见 PluginHookEvents。backup.* 事件必须同时声明 contributes.backup。"
+      "description": "生命周期事件，取值见 HookEventSpec。backup.* 事件必须同时声明 contributes.backup。"
     },
     "localizedText80": {
       "description": "纯字符串，或 { default, \"zh-CN\": … } 形式的本地化对象；单条文本上限 80。没有 default 时宿主回退到 en，再回退到第一个值。",

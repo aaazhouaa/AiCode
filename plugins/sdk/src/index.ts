@@ -28,6 +28,8 @@ import type {
 // 必须用 `export type *`：host.d.ts 是纯类型文件，运行时没有可解析的模块。
 export type * from '../types/host';
 export type * from '../types/manifest';
+export { Card } from './card.js';
+export type * from './card.js';
 export {
   CoalescedEventSender,
   DEFAULT_CHUNK_BYTES,
@@ -76,7 +78,24 @@ export const workspaces = {
   remove: (backendId: string, workspaceIds: string[]) =>
     hostCall('host.workspaces.remove', { backendId, workspaceIds }),
   set: (backendId: string, workspaceList: WorkspaceItem[]) =>
-    hostCall('host.workspaces.set', { backendId, workspaces: workspaceList })
+    hostCall('host.workspaces.set', { backendId, workspaces: workspaceList }),
+  setDefaultModel: (backendId: string, providerId: string, model: string, workspaceId?: string) =>
+    hostCall(
+      'host.workspaces.setDefaultModel',
+      workspaceId === undefined ? { backendId, providerId, model } : { backendId, workspaceId, providerId, model }
+    )
+};
+
+/** 本插件运行时注册的供应商；`providerId` 写局部 ID 即可，宿主会补成 `plugin:<插件ID>:<局部ID>`。 */
+export const providers = {
+  register: (params: HostParamsOf<'host.providers.register'>) =>
+    hostCall('host.providers.register', params),
+  setApiKey: (params: HostParamsOf<'host.providers.setApiKey'>) =>
+    hostCall('host.providers.setApiKey', params),
+  listModels: (params: HostParamsOf<'host.providers.listModels'>) =>
+    hostCall<HostResultOf<'host.providers.listModels'>>('host.providers.listModels', params),
+  addModel: (params: HostParamsOf<'host.providers.addModel'>) =>
+    hostCall('host.providers.addModel', params)
 };
 
 export const sessions = {
@@ -119,10 +138,75 @@ export interface UiActionEdit {
   newText: string;
 }
 
-/** `ui.invoke` handler 的返回值：`message` 交给宿主提示，`edits` 仅编辑器选区动作生效。 */
+/** `ui.invoke` handler 的返回值：`message` 交给宿主提示，`edits` 仅编辑器选区动作生效；`card` 为 Adaptive Card 时宿主用弹层渲染（`chat.input.toolbar` 等槽位）。 */
 export interface UiActionResult {
   message?: string;
   edits?: UiActionEdit[];
+  card?: DashboardCard;
+}
+
+/** 自定义面板（`contributes.dashboards`）与动作弹层 handler 收到的上下文，字段与面板脚本的环境变量同构。 */
+export interface DashboardContextArgs {
+  model: string;
+  workspacePath: string;
+  workspaceName: string;
+  sessionId: string;
+  lastInputTokens: number;
+  lastOutputTokens: number;
+  lastCachedTokens: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  /** 会话内全部模型调用的缓存读取总量、调用次数、成功调用耗时之和（毫秒）、平均首 token 毫秒与输出速度（tok/s）。 */
+  totalCachedTokens: number;
+  callCount: number;
+  modelDurationMillis: number;
+  avgTtfbMillis: number;
+  outputTokensPerSecond: number;
+  /** 当前上下文已用 / 上限（取不到为 0）与用户消息轮数。 */
+  contextUsedTokens: number;
+  contextLimitTokens: number;
+  userTurnCount: number;
+  modelContextTokens: number;
+  modelMaxInputTokens: number;
+  modelMaxOutputTokens: number;
+  modelInputCostUsdPerM: number;
+  modelOutputCostUsdPerM: number;
+  modelCacheReadCostUsdPerM: number;
+  modelSupportsTools: boolean;
+  modelSupportsVision: boolean;
+  modelSupportsReasoning: boolean;
+  messageCount: number;
+  agentState: string;
+  sessionMode: string;
+  reasoningEffort: string;
+  /** `session` / `llm` / `done` / `manual` / `button`。 */
+  refreshReason: string;
+}
+
+/** 渲染面板或打开弹层；返回 [DashboardCard]（或其 JSON 文本）。面板 handler 返回 `null` 表示本次不展示该面板：不占位，之后按 refreshOn 再询问。 */
+export interface DashboardRenderArgs {
+  kind: 'render';
+  id: string;
+  context: DashboardContextArgs;
+}
+
+/** 卡片内 `submit` 按钮的回调：`formValues` 为同卡片内 `Input.*` 节点的值，返回新卡片替换当前内容；返回 `null` 则收起面板。 */
+export interface DashboardActionArgs {
+  kind: 'action';
+  id: string;
+  context: DashboardContextArgs;
+  action: { id: string };
+  formValues: Record<string, unknown>;
+}
+
+export type DashboardArgs = DashboardRenderArgs | DashboardActionArgs;
+
+/** Adaptive Card 根结构；`compact` 为收起态、`body` 为展开态，元素规范见文档「自定义面板」。 */
+export interface DashboardCard {
+  type: 'AdaptiveCard';
+  version?: string;
+  compact?: JsonValue;
+  body: JsonValue[];
 }
 
 export type PluginHandler = (
@@ -258,6 +342,7 @@ const SUPPORTED_METHODS = new Set([
   'tool.invoke',
   'hook.invoke',
   'ui.invoke',
+  'dashboard.invoke',
   'backend.invoke',
   'workflow.invoke',
   'sessions.invoke'

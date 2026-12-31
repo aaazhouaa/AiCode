@@ -1,11 +1,11 @@
 package com.aicode.feature.plugin.presentation.drawer
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -27,14 +27,15 @@ import com.aicode.feature.plugin.presentation.PluginWebBridge
 import com.aicode.feature.plugin.presentation.PluginWebPanelScreen
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
+import com.aicode.core.ui.AppIcon
 
 /**
  * 界面 ②：工具详情（全屏页面）。
  *
- * 页面统一由插件自己的 HTML 实现，宿主只提供标题栏与返回操作，
+ * 页面完全由插件自己的 HTML 实现，宿主不渲染标题栏，只提供 WebView 容器；
+ * 关闭入口由插件页面（`aicode.ui.close()`）与系统返回键负责。
  * WebView 容器与设置页、插件配置页共用 [PluginWebPanelScreen]。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolDetailScreen(
     tool: PluginWorkspaceTool,
@@ -61,58 +62,21 @@ fun ToolDetailScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = tool.title.resolve(languageTag),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = FeatherIcons.ArrowLeft,
-                            contentDescription = stringResource(R.string.common_back),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        if (page != null) {
+    if (page != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
             PluginWebPanelScreen(
                 page = page,
                 onClosePage = onBack,
                 bridgeFactory = { post, onClose -> bridgeFactory(page, post, onClose) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                applySystemBarInsets = false
+                modifier = Modifier.fillMaxSize()
             )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(Spacing.xl),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.plugin_tool_not_found_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
+    } else {
+        ToolUnavailableScreen(onBack = onBack)
     }
 }
 
@@ -132,7 +96,7 @@ fun ToolUnavailableScreen(onBack: () -> Unit) {
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(
+                        AppIcon(
                             imageVector = FeatherIcons.ArrowLeft,
                             contentDescription = stringResource(R.string.common_back),
                             modifier = Modifier.size(22.dp)

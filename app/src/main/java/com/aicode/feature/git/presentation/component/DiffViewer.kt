@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.util.LineDiff
 import compose.icons.FeatherIcons
@@ -58,6 +60,7 @@ import dev.snipme.highlights.model.SyntaxLanguage
 import dev.snipme.highlights.model.SyntaxThemes
 import androidx.compose.ui.res.stringResource
 import com.aicode.R
+import com.aicode.core.ui.AppIcon
 
 /**
  * diff 视图所需的数据。由 [com.aicode.feature.git.presentation.GitViewModel] 在后台线程
@@ -98,6 +101,7 @@ fun DiffViewerScreen(
     val path = diffData?.filePath ?: filePath
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = {
@@ -133,7 +137,7 @@ fun DiffViewerScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
+                        AppIcon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 actions = {
@@ -142,7 +146,7 @@ fun DiffViewerScreen(
                             onBack()
                             onOpenInEditor(path)
                         }) {
-                            Icon(
+                            AppIcon(
                                 FeatherIcons.Edit3,
                                 contentDescription = stringResource(R.string.git_open_in_editor),
                                 modifier = Modifier.size(18.dp)
@@ -210,7 +214,8 @@ private fun DiffContent(diffData: DiffData, padding: androidx.compose.foundation
                     modifier = Modifier
                         .width(maxOf(contentWidth, maxWidth))
                         .fillMaxHeight(),
-                    state = rememberLazyListState()
+                    state = rememberLazyListState(),
+                    contentPadding = PaddingValues(bottom = rememberNavigationBarBottomInset())
                 ) {
                     items(count = diffData.lines.size, key = { "row-$it" }) { index ->
                         DiffLineRow(diffData.lines[index], gutterWidth)
@@ -345,7 +350,7 @@ private fun EmptyDiff(padding: androidx.compose.foundation.layout.PaddingValues)
 private fun BinaryHint(padding: androidx.compose.foundation.layout.PaddingValues) {
     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
+            AppIcon(
                 FeatherIcons.File,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,

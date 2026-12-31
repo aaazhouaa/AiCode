@@ -43,7 +43,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.aicode.core.ui.EndModalDrawer
+import com.aicode.core.ui.ImageSource
 import com.aicode.core.ui.ImageViewerHost
+import com.aicode.core.ui.ImageViewerPage
+import com.aicode.core.ui.ImageViewerRequest
 import com.aicode.core.ui.LocalImageViewer
 import com.aicode.core.ui.PAGE_MOTION_MS
 import com.aicode.core.ui.enterFade
@@ -54,8 +57,12 @@ import com.aicode.core.ui.pageExit
 import com.aicode.core.ui.rememberEndDrawerState
 import com.aicode.core.ui.rememberImageViewerState
 import com.aicode.core.ui.rememberViewerDecodeSpec
+import com.aicode.core.util.ApkInstaller
+import com.aicode.feature.agent.domain.model.AgentAttachment
 import com.aicode.feature.agent.presentation.AIAgentViewModel
 import com.aicode.feature.agent.presentation.component.chatImageLoader
+import com.aicode.feature.agent.presentation.component.openSentAttachment
+import com.aicode.feature.agent.presentation.dashboard.ChatPluginDashboardsViewModel
 import com.aicode.feature.editor.presentation.CodeEditorViewModel
 import com.aicode.feature.editor.presentation.EditorDocumentDialogs
 import com.aicode.feature.editor.presentation.EditorEditSessionRegistry
@@ -70,6 +77,9 @@ import com.aicode.core.plugin.PluginUiActionResult
 import com.aicode.core.plugin.PluginUiEntry
 import com.aicode.core.plugin.PluginUiEntryKind
 import com.aicode.core.plugin.PluginUiSlots
+import com.aicode.core.plugin.toFormValuesJson
+import com.aicode.feature.plugin.presentation.PluginFilePickerHost
+import com.aicode.feature.plugin.presentation.PluginFilePickerViewModel
 import com.aicode.feature.plugin.presentation.PluginPageHost
 import com.aicode.feature.plugin.presentation.PluginsViewModel
 import com.aicode.feature.plugin.presentation.currentLanguageTag
@@ -87,6 +97,14 @@ import com.aicode.navigation.settingsNavGraph
 import com.aicode.navigation.toolsNavGraph
 import com.aicode.R
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** 点击即在内置查看器预览的图片格式（与 sendFile 的图片判定一致）。 */
+private val PREVIEWABLE_IMAGE_EXTS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
+
+/** 点击即调系统安装器的安装包格式。 */
+private val INSTALLABLE_APK_EXTS = setOf("apk", "apks", "xapk")
 
 /**
  * 根导航容器。
@@ -153,6 +171,9 @@ fun AppNavigation(
     }
     val headerPluginEntries = remember(pluginSlotEntries) {
         pluginSlotEntries.filter { it.slot == PluginUiSlots.CHAT_HEADER_MENU }
+    }
+    val toolbarPluginEntries = remember(pluginSlotEntries) {
+        pluginSlotEntries.filter { it.slot == PluginUiSlots.CHAT_INPUT_TOOLBAR }
     }
     val welcomePluginEntries = remember(pluginSlotEntries) {
         pluginSlotEntries.filter { it.slot == PluginUiSlots.CHAT_WELCOME }
@@ -259,6 +280,27 @@ fun AppNavigation(
     var activeSlotContext by remember { mutableStateOf(PluginEntryContext()) }
     // 需要确认的动作入口：确认后再交给插件 runtime。
     var pendingPluginAction by remember { mutableStateOf<Pair<PluginUiEntry, PluginEntryContext>?>(null) }
+    var actionCard by remember { mutableStateOf<PluginActionCardState?>(null) }
+    // 根布局拿到的面板 ViewModel 与聊天页不是同一实例，只借它读进程级的刷新总线。
+    val pluginDashboards: ChatPluginDashboardsViewModel = hiltViewModel()
+    // 工具栏卡片弹层打开期间跟随面板的自动刷新时机静默重拉，并换上最新会话上下文；手动 / 按钮触发的单面板刷新不重拉。
+    LaunchedEffect(actionCard?.entry?.key) {
+        val current = actionCard ?: return@LaunchedEffect
+        var inFlight = false
+        pluginDashboards.refreshEvents.collect { event ->
+            if (inFlight) return@collect
+            inFlight = true
+            pluginsViewModel.runUiAction(
+                current.entry,
+                current.entryContext.copy(dashboardContext = event.context.toPluginArgs())
+            ) { result ->
+                inFlight = false
+                result.card?.let { card ->
+                    if (actionCard?.entry?.key == current.entry.key) actionCard = actionCard?.copy(card = card)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(editorTabs.isEmpty()) {
         if (editorTabs.isEmpty()) editorSurface.closeEditorSurface()
@@ -327,20 +369,46 @@ fun AppNavigation(
         sidebarCollapsed = true
     }
 
-    // 打开文件：大屏进右栏，手机/竖屏在 chat 主页内容区切到编辑器。
+    // 文件树 / 聊天链接里点开的图片走根节点的查看器；聊天面板自带一个，两层互不影响。
+    val drawerImageViewerState = rememberImageViewerState()
+
+    // 打开文件：图片进查看器、APK 走系统安装器，其余大屏进右栏，手机/竖屏在 chat 主页内容区切到编辑器。
     // 用 remember 固定回调：NavHost 里独立 Git 页可能在旋转后仍持有旧组合，不能捕获旧 expanded。
     val openFile: (String, Int) -> Unit = remember {
         { filePath: String, line: Int ->
-            codeEditorViewModel.openFile(filePath, line)
-            // 从独立 Git 等路由打开差异时不堆叠新的 chat：无论当前宽度，都退回现有 chat 再显示编辑器。
-            if (navController.currentDestination?.route != "chat") {
-                if (!navController.popBackStack("chat", inclusive = false)) {
-                    navController.navigate("chat") { launchSingleTop = true }
+            val name = filePath.trimEnd('/').substringAfterLast('/')
+            val ext = name.substringAfterLast('.', "").lowercase()
+            when {
+                ext in PREVIEWABLE_IMAGE_EXTS -> drawerImageViewerState.show(
+                    ImageViewerRequest.single(ImageViewerPage(listOf(ImageSource.ContainerPath(filePath)), name))
+                )
+                ext in INSTALLABLE_APK_EXTS -> scope.launch {
+                    openSentAttachment(
+                        context,
+                        AgentAttachment(
+                            fileName = name,
+                            containerPath = filePath,
+                            localPath = "",
+                            mimeType = ApkInstaller.APK_MIME_TYPE,
+                            sizeBytes = 0L,
+                            isImage = false
+                        ),
+                        agentViewModel.fileAccess
+                    )
                 }
-            }
-            if (codeEditorViewModel.tabs.value.isNotEmpty()) editorSurface.paneKind = WorkbenchPaneKind.EDITOR
-            if (!latestExpanded.value && (drawerState.isOpen || drawerState.targetValue == DrawerValue.Open)) {
-                scope.launch { drawerState.close() }
+                else -> {
+                    codeEditorViewModel.openFile(filePath, line)
+                    // 从独立 Git 等路由打开差异时不堆叠新的 chat：无论当前宽度，都退回现有 chat 再显示编辑器。
+                    if (navController.currentDestination?.route != "chat") {
+                        if (!navController.popBackStack("chat", inclusive = false)) {
+                            navController.navigate("chat") { launchSingleTop = true }
+                        }
+                    }
+                    if (codeEditorViewModel.tabs.value.isNotEmpty()) editorSurface.paneKind = WorkbenchPaneKind.EDITOR
+                    if (!latestExpanded.value && (drawerState.isOpen || drawerState.targetValue == DrawerValue.Open)) {
+                        scope.launch { drawerState.close() }
+                    }
+                }
             }
         }
     }
@@ -353,8 +421,6 @@ fun AppNavigation(
         }
     }
 
-    // 文件树里点开的图片走根节点的查看器；聊天面板自带一个，两层互不影响。
-    val drawerImageViewerState = rememberImageViewerState()
     val drawerDecodeSpec = rememberViewerDecodeSpec()
     val drawerImageLoad = remember(agentViewModel.fileAccess, drawerDecodeSpec) {
         chatImageLoader(agentViewModel.fileAccess, drawerDecodeSpec.maxEdge, drawerDecodeSpec.maxPixels)
@@ -395,7 +461,8 @@ fun AppNavigation(
             }
         }
     }
-    val showPluginActionResult: (PluginEntryContext, PluginUiActionResult) -> Unit = { entryContext, result ->
+    val showPluginActionResult: (PluginUiEntry, PluginEntryContext, PluginUiActionResult) -> Unit = { entry, entryContext, result ->
+        result.card?.let { actionCard = PluginActionCardState(entry, entryContext, it) }
         if (!result.message.isNullOrBlank()) {
             Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
         }
@@ -413,7 +480,7 @@ fun AppNavigation(
     }
     val runPluginAction: (PluginUiEntry, PluginEntryContext) -> Unit = { entry, entryContext ->
         pluginsViewModel.runUiAction(entry, entryContext) { result ->
-            showPluginActionResult(entryContext, result)
+            showPluginActionResult(entry, entryContext, result)
         }
     }
     // 文件树/编辑器给的是当前执行环境的真实路径，插件直接交给 fs.* 即可。
@@ -520,6 +587,7 @@ fun AppNavigation(
                     onEnterTouchLock = onEnterTouchLock,
                     pluginLanguageTag = pluginLanguageTag,
                     headerPluginEntries = headerPluginEntries,
+                    toolbarPluginEntries = toolbarPluginEntries,
                     welcomePluginEntries = welcomePluginEntries,
                     editorPluginEntries = editorPluginEntries,
                     panePluginPage = panePluginPage,
@@ -529,7 +597,7 @@ fun AppNavigation(
                     openWorkbench = openWorkbench,
                     openRelease = { navController.navigate("release") },
                     runPluginEntry = runPluginEntry,
-                    onboardingUiState = onboardingUiState,
+                    onboardingStateHolder = onboardingStateHolder,
                     onboardingCoordinator = onboardingCoordinator,
                     homeStateHolder = homeStateHolder,
                     workspaceNavigation = workspaceNavigation
@@ -542,7 +610,7 @@ fun AppNavigation(
                 workspaceNavigation = workspaceNavigation,
                 onboardingRepository = onboardingRepository,
                 onboardingCoordinator = onboardingCoordinator,
-                onboardingUiState = onboardingUiState,
+                onboardingStateHolder = onboardingStateHolder,
                 expanded = expanded,
                 scope = scope,
                 drawerState = drawerState,
@@ -708,6 +776,30 @@ fun AppNavigation(
             }
         )
     }
+
+    val pluginFilePickerViewModel: PluginFilePickerViewModel = hiltViewModel()
+    PluginFilePickerHost(viewModel = pluginFilePickerViewModel)
+
+    PluginActionCardSheetHost(
+        state = actionCard,
+        onDismiss = { actionCard = null },
+        onSubmit = { actionId, formValues ->
+            val current = actionCard ?: return@PluginActionCardSheetHost
+            actionCard = current.copy(busy = true)
+            pluginsViewModel.runUiAction(
+                entry = current.entry,
+                entryContext = current.entryContext,
+                extraArgs = buildJsonObject {
+                    put("kind", "action")
+                    put("action", buildJsonObject { put("id", actionId) })
+                    put("formValues", formValues.toFormValuesJson())
+                }
+            ) { result ->
+                showPluginActionResult(current.entry, current.entryContext, result)
+                actionCard = actionCard?.copy(busy = false)
+            }
+        }
+    )
 
     // 检查更新弹窗（全局宿主：自动检测与关于页手动检查共用，覆盖所有页面）
     val updateCheckState by settingsViewModel.updateCheckState.collectAsStateWithLifecycle()

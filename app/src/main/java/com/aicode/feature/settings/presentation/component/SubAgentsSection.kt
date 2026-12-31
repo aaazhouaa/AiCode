@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.BatchDeleteConfirmDialog
 import com.aicode.core.ui.FloatingSelectionBar
@@ -52,6 +52,7 @@ import compose.icons.feathericons.Users
 import com.aicode.core.ui.CollapsibleGroupHeader
 import com.aicode.core.ui.LazyGroupItem
 import com.aicode.core.ui.SettingsGroup
+import com.aicode.core.ui.AppIcon
 
 /**
  * 子代理二级页：与「技能」一致的折叠分组列表——「当前项目 / 全局」两组各自可折叠，
@@ -113,7 +114,7 @@ internal fun SubAgentsSection(
                         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(Radius.lg)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    AppIcon(
                         FeatherIcons.Users,
                         contentDescription = null,
                         modifier = Modifier.size(28.dp),
@@ -154,6 +155,7 @@ internal fun SubAgentsSection(
                 )
             }
 
+            val navBottom = rememberNavigationBarBottomInset()
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -161,7 +163,7 @@ internal fun SubAgentsSection(
                 contentPadding = PaddingValues(
                     start = Spacing.lg,
                     end = Spacing.lg,
-                    bottom = if (selection.isActive) 88.dp else Spacing.xl
+                    bottom = (if (selection.isActive) 88.dp else Spacing.xl) + navBottom
                 ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
@@ -348,7 +350,7 @@ private fun SubAgentRow(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
+                AppIcon(
                     imageVector = FeatherIcons.Users,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -405,7 +407,7 @@ private fun SubAgentRow(
 
             Spacer(modifier = Modifier.width(Spacing.sm))
 
-            Icon(
+            AppIcon(
                 imageVector = FeatherIcons.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.semanticColors.subtleText,

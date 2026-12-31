@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +44,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import androidx.compose.ui.res.stringResource
 import com.aicode.R
+import com.aicode.core.ui.AppIcon
 
 /** 解析后的待办列表快照 */
 internal data class ParsedTodoResult(
@@ -150,7 +150,7 @@ internal fun TodoItemRow(item: ParsedTodoItem) {
         // 状态图标
         when {
             isCompleted -> {
-                Icon(
+                AppIcon(
                     imageVector = FeatherIcons.Check,
                     contentDescription = stringResource(R.string.todo_completed),
                     tint = DiffAddText,

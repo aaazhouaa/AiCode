@@ -541,6 +541,7 @@
     <!-- Log -->
     <string name="log_files">Log Files</string>
     <string name="log_mcp_prefix">MCP Log: %1$s</string>
+    <string name="log_plugin_prefix">Plugin Log: %1$s</string>
     <string name="log_no_match">No logs match the current filter</string>
     <string name="log_search_hint">Search logs</string>
     <string name="log_search_results">%1$d matches</string>
@@ -909,6 +910,7 @@
     <string name="chat_export_session">Export Session</string>
     <string name="chat_export_session_done">Session exported</string>
     <string name="chat_export_session_failed">Export failed</string>
+    <string name="chat_external_session_create_failed">Plugin failed to create the session</string>
 
     <!-- Subagent -->
     <string name="subagent_tab_sessions">Chats</string>
@@ -1113,6 +1115,7 @@
 
     <!-- Checkpoint & Rewind -->
     <string name="checkpoint_rewind_title">Checkpoint &amp; Rewind</string>
+    <string name="checkpoint_rewinding">Rewinding…</string>
     <string name="checkpoint_target_prompt">Target message: %1$s</string>
     <string name="checkpoint_restore_code_and_conversation">Restore code and conversation</string>
     <string name="checkpoint_restore_code_and_conversation_desc">Revert both code and conversation before this checkpoint</string>
@@ -1853,7 +1856,7 @@
     <!-- Subagent Settings -->
     <string name="settings_subagents">Subagents</string>
     <string name="subagents_empty">No custom subagents yet</string>
-    <string name="subagents_empty_hint">Tap + in the top bar to create one, or drop an agent\'s .md definition into ~/.aicode/agents/</string>
+    <string name="subagents_empty_hint">Tap + in the top bar to create one</string>
     <string name="subagents_no_project">No subagents in this project</string>
     <string name="subagents_no_global">No global subagents</string>
     <string name="subagents_delete_confirm_title">Delete subagent</string>
@@ -2071,6 +2074,7 @@
     <string name="provider_brand_zhipu">Zhipu</string>    <string name="provider_brand_tongyi_qianwen">Tongyi Qianwen</string>
     <string name="provider_brand_hunyuan">Hunyuan</string>
     <string name="provider_brand_siliconflow">SiliconFlow</string>
+    <string name="provider_brand_rainyun">RainYun</string>
     <string name="provider_model_icon">Model icon</string>
 
     <!-- Providers & Log -->
@@ -2303,6 +2307,22 @@
     <string name="workspace_delete">Delete Workspace</string>
     <string name="workspace_delete_busy">Workspace "%1$s" still has running sessions, queued tasks, or open terminals. Stop the tasks and close the terminals before deleting it.</string>
     <string name="workspace_delete_confirm">Delete "%1$s"? All files in this directory and this workspace\'s chats will be deleted and cannot be undone.</string>
+    <string name="workspace_create_worktree">Create Worktree</string>
+    <string name="workspace_worktree_name">Worktree name</string>
+    <string name="workspace_worktree_name_hint">e.g. feature-login</string>
+    <string name="workspace_worktree_branch">Branch name</string>
+    <string name="workspace_worktree_branch_hint">Leave empty to use the worktree name</string>
+    <string name="workspace_worktree_create_failed">Could not create worktree</string>
+    <string name="workspace_worktree_error_nested">Cannot create a worktree inside another worktree</string>
+    <string name="workspace_worktree_error_external">External workspaces do not support worktrees</string>
+    <string name="workspace_worktree_error_name_invalid">Invalid worktree name</string>
+    <string name="workspace_worktree_error_branch_empty">Branch name cannot be empty</string>
+    <string name="workspace_worktree_error_exists">A worktree with this name already exists</string>
+    <string name="workspace_worktree_error_not_repo">This workspace is not a Git repository</string>
+    <string name="workspace_worktree_error_not_repo_root">This workspace is not the Git repository root</string>
+    <string name="workspace_worktree_error_invalid_path">Workspace directory is not under the local projects root</string>
+    <string name="workspace_worktree_error_command_unavailable">Cannot run Git (make sure the local container is initialized or SSH is connected)</string>
+    <string name="workspace_worktree_delete_confirm">Delete worktree "%1$s"? Its directory and chats will be deleted (the branch is kept). This cannot be undone.</string>
     <string name="workspace_new_workspace">New Workspace</string>
     <string name="workspace_name_hint">e.g. my-project</string>
     <string name="workspace_name_exists">A workspace with this name already exists</string>
@@ -2565,9 +2585,18 @@
     <string name="plugins_entry_action">Action</string>
     <string name="plugins_action_confirm_title">Run plugin action</string>
     <string name="plugins_action_confirm_message">Run “%1$s”?</string>
-    <string name="plugins_import">Import plugin</string>
+    <string name="plugins_import">Add plugin</string>
+    <string name="plugins_add_from_file">Import plugin package</string>
+    <string name="plugins_add_from_file_desc">Pick a .zip file from this device</string>
+    <string name="plugins_add_from_repository">Install from repository</string>
+    <string name="plugins_add_from_repository_desc">Enter a GitHub repository URL</string>
+    <string name="plugins_add_repository_label">GitHub repository</string>
+    <string name="plugins_add_repository_prompt">Enter the GitHub repository that publishes the plugin to install the package from its latest release.</string>
+    <string name="plugins_add_repository_risk">This is not an official AiCode plugin repository. Plugins run third-party code on your device; continue only if you trust this source.</string>
+    <string name="plugins_add_repository_choose_title">Select a plugin to install</string>
+    <string name="plugins_add_repository_resolve">Resolve</string>
     <string name="plugins_empty_title">No plugins installed</string>
-    <string name="plugins_empty_hint">Tap + to import a plugin package (.zip). Plugins can give the AI extra skills and sub-agents.</string>
+    <string name="plugins_empty_hint">Tap + in the top-right corner to import a plugin package (.zip) or install from a GitHub repository. Plugins can give the AI extra skills and sub-agents.</string>
     <string name="plugins_item_subtitle">v%1$s · %2$s</string>
     <string name="plugins_search_placeholder">Search plugins…</string>
     <string name="plugins_search_empty">No matching plugins found</string>
@@ -2626,6 +2655,8 @@
     <string name="plugins_store_download_preparing">Parsing…</string>
     <string name="plugins_store_download_progress">%1$d%%</string>
     <string name="plugins_store_error_network">Cannot reach the index repository. Check the network or URL.</string>
+    <string name="plugins_store_error_network_title">Cannot reach the index repository</string>
+    <string name="plugins_store_error_network_hint">Check the network or URL.</string>
     <string name="plugins_store_error_invalid">The index is invalid and was rejected.</string>
     <string name="plugins_store_error_no_release">No installable release found.</string>
     <string name="plugins_store_error_download">Could not download the plugin package. Check your connection and try again.</string>
@@ -2639,8 +2670,6 @@
     <string name="plugins_store_version_latest">Latest</string>
     <string name="plugins_store_detail_index_source">Index source</string>
     <string name="plugins_store_badge_unofficial">Unofficial</string>
-    <string name="plugins_store_badge_trend">Trend</string>
-    <string name="plugins_store_badge_recommendation">Recommended</string>
     <string name="plugins_store_developer_label">Developer</string>
     <string name="plugins_store_version_label">Version</string>
     <string name="plugins_filter_all">All</string>
@@ -2671,6 +2700,8 @@
     <string name="plugins_store_sources_hint">One URL per line; the official index is always kept first.</string>
     <string name="plugins_install_source_official">Source: %1$s (official index)</string>
     <string name="plugins_install_source_community">Source: %1$s (community index)</string>
+    <string name="plugins_install_source_repository_official">Source: %1$s (GitHub repository · official)</string>
+    <string name="plugins_install_source_repository_community">Source: %1$s (GitHub repository · unofficial)</string>
     <string name="plugins_install_repository_header">Confirm plugin source</string>
     <string name="plugins_install_repository_reason">Community sources require typing the plugin\'s source repository. This is required for every install and update.</string>
     <string name="plugins_install_repository_label">Plugin source repository</string>
@@ -2710,17 +2741,11 @@
     <string name="plugins_dev_root">Dev directory: %1$s</string>
     <string name="plugins_dev_empty_title">No plugins in the dev directory</string>
     <string name="plugins_dev_empty_hint">Put plugin folders under %1$s; each subfolder needs a plugin.json.</string>
-    <string name="plugins_dev_install">Install</string>
     <string name="plugins_dev_reload">Reload</string>
-    <string name="plugins_dev_installed">Installed %1$s</string>
-    <string name="plugins_dev_not_installed">Not installed</string>
     <string name="plugins_dev_invalid">Invalid manifest</string>
     <string name="plugins_dev_detail_dir">Project folder</string>
     <string name="plugins_dev_detail_id">Plugin ID</string>
     <string name="plugins_dev_detail_version">Folder version</string>
-    <string name="plugins_dev_detail_installed">Installed version</string>
-    <string name="plugins_dev_detail_status">Enabled</string>
-    <string name="plugins_dev_detail_hint">Saving project files reloads it automatically while developer sideload is enabled. Dev directory: %1$s</string>
     <string name="plugins_content_settings_page">Settings page · %1$s</string>
     <string name="plugins_mcp_transport_http">HTTP</string>
     <string name="plugins_mcp_transport_stdio">stdio</string>
@@ -2779,6 +2804,7 @@
     <string name="plugins_dependencies_prepare">Prepare</string>
     <string name="plugins_dependencies_preparing">Preparing…</string>
     <string name="plugins_dependencies_state_not_saved">The plugin changed or its dependency state could not be saved. Prepare dependencies again.</string>
+    <string name="plugins_dependencies_dev_hint">Plugins under development use dependencies from their project directory: run npm install inside it for npm projects, or create a .venv inside it for Python projects.</string>
     <string name="plugins_section_language_servers">Language servers</string>
     <string name="plugins_language_server_install">Install</string>
     <string name="plugins_language_server_installing">Installing…</string>
@@ -2817,6 +2843,9 @@
     <string name="plugin_theme_contribution_title">Theme packs</string>
     <string name="plugin_theme_contribution_description">Enable this plugin to choose its themes in Appearance settings</string>
     <string name="plugin_theme_dev_unsupported">Theme packs do not support developer sideloading. Import the pack as a ZIP instead.</string>
+    <string name="plugins_dev_enable_failed_title">Can\'t enable this dev plugin</string>
+    <string name="plugins_error_dev_dependencies_missing">Project dependencies are not installed. Open the project directory in the terminal and run: %1$s</string>
+    <string name="plugins_error_dev_build_failed">Automatic build failed. See the full output in the \'Building dev plugin\' terminal tab: %1$s</string>
     <string name="plugins_capability_model_access">Model access</string>
     <string name="plugins_capability_model_access_desc">Can call configured AI providers</string>
     <string name="plugins_capability_shizuku">Shizuku</string>
@@ -2833,8 +2862,10 @@
     <string name="plugins_info_repository">Source repository</string>
     <string name="plugins_info_origin">Source</string>
     <string name="plugins_origin_local">Imported from a local file</string>
+    <string name="plugins_origin_repository">%1$s (GitHub repository)</string>
     <string name="plugins_no_contents">Nothing to show</string>
     <string name="plugins_uninstall">Uninstall plugin</string>
+    <string name="plugins_view_logs">View this plugin\'s logs</string>
     <string name="plugins_uninstall_confirm_title">Uninstall plugin?</string>
     <string name="plugins_uninstall_confirm_message">This removes “%1$s” and its permission records. The skills and sub-agents it provides go away too.</string>
 
@@ -2858,6 +2889,10 @@
     <string name="plugins_error_content_invalid">Invalid content: %1$s</string>
     <string name="plugins_error_storage_failed">Couldn\'t save. Please try again.</string>
     <string name="plugins_error_preview_expired">This import has expired. Please pick the file again.</string>
+    <string name="plugins_error_repository_invalid">Only GitHub repositories are supported, e.g. https://github.com/owner/repo.</string>
+    <string name="plugins_error_repository_unreachable">This GitHub repository couldn\'t be reached. Check the address and your connection, then try again.</string>
+    <string name="plugins_error_release_not_found">The repository\'s releases contain no installable plugin package (assets must be named {id}_{version}.zip).</string>
+    <string name="plugins_error_download_failed">The plugin package failed to download. Check your connection and try again.</string>
     <string name="skills_group_plugin">From Plugins</string>
     <string name="subagents_group_plugin">From Plugins</string>
     <string name="plugins_scope_badge">Plugin</string>
@@ -3000,6 +3035,8 @@
     <string name="plugin_deps_terminal_closed">The dependency install terminal was closed</string>
     <string name="plugin_deps_no_output">Dependency installation failed with no output</string>
     <string name="plugin_deps_prepare_failed">Failed to prepare dependencies</string>
+    <string name="plugin_dev_build_tab_title">Building dev plugin %1$s</string>
+    <string name="plugin_dev_page_server_tab_title">Dev page server %1$s</string>
     <string name="tool_reason_rm_root">Safety guard: refusing to run a high-risk delete (root directory)</string>
     <string name="tool_reason_rm_relative">Safety guard: refusing to run a high-risk delete (global or relative-path wildcard delete)</string>
     <string name="tool_reason_rm_home">Safety guard: refusing to run a high-risk delete (home directory)</string>
@@ -3021,4 +3058,5 @@
     <string name="tool_construct_redirect_dynamic">output redirected to a dynamic path %1$s</string>
     <string name="tool_construct_redirect_outside_workspace">output redirect may escape the workspace: %1$s</string>
     <string name="tool_construct_unknown">unknown construct</string>
+    <string name="plugin_chat_received_file">Received file: %1$s (%2$s)</string>
 </resources>

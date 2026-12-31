@@ -3,6 +3,7 @@ package com.aicode.feature.agent.presentation.external
 import android.content.Context
 import android.content.res.Configuration
 import com.aicode.core.util.FileLogger
+import com.aicode.core.workspace.model.WorkspaceRef
 import com.aicode.feature.agent.domain.preferences.AppLanguageSettings
 import com.aicode.feature.agent.domain.model.AgentImage
 import com.aicode.feature.agent.domain.workflow.AgentEvent
@@ -39,6 +40,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.UUID
+
+data class ExternalRewindResult(val content: String, val attachments: List<AgentAttachment>)
 
 class ExternalSessionController(
     private val context: Context,
@@ -146,6 +149,10 @@ class ExternalSessionController(
         }
     }
 
+    /** 工作区组头「新建」与聊天页「新建」先问插件；返回 null 表示不接管，由调用方走本地新建。 */
+    suspend fun createSessionInWorkspace(workspaceRef: WorkspaceRef): ExternalSessionSummary? =
+        externalSessionPort.createSessionInWorkspace(workspaceRef.backendInstanceId, workspaceRef.workspaceId)
+
     fun open(session: ExternalSessionSummary) {
         val previous = _activeExternalSession.value
         if (previous == null) {
@@ -196,18 +203,97 @@ class ExternalSessionController(
         }
     }
 
-    fun delete(session: ExternalSessionSummary) {
+    fun delete(session: ExternalSessionSummary, onDeleted: (Boolean) -> Unit = {}) {
         scope.launch(Dispatchers.IO) {
-            runCatching {
+            val deleted = runCatching {
                 agentRunManager.stopAgentSession(session.id)
                 externalSessionPort.deleteSession(session.sourceKey, session.sessionId)
             }.onFailure {
                 FileLogger.w(TAG, "删除外部会话失败: ${session.id}", it)
-            }
+            }.getOrDefault(false)
             if (_activeExternalSession.value?.id == session.id) {
                 close()
             }
+            onDeleted(deleted)
         }
+    }
+
+    /** 编辑当前外部会话消息的文本块；命中消息时同步更新宿主视图，返回是否命中。 */
+    fun editMessage(messageId: String, newContent: String): Boolean {
+        val session = _activeExternalSession.value ?: return false
+        val index = externalRawMessages.indexOfFirst { it.id == messageId }
+        if (index < 0) return false
+        val target = externalRawMessages[index]
+        val nextBlocks = ArrayList<ExternalMessageBlock>(target.blocks.size + 1)
+        var textPlaced = false
+        for (block in target.blocks) {
+            if (block is ExternalMessageBlock.Text) {
+                if (!textPlaced) {
+                    if (newContent.isNotEmpty()) nextBlocks.add(ExternalMessageBlock.Text(newContent))
+                    textPlaced = true
+                }
+            } else {
+                nextBlocks.add(block)
+            }
+        }
+        if (!textPlaced && newContent.isNotEmpty()) nextBlocks.add(ExternalMessageBlock.Text(newContent))
+        val next = externalRawMessages.toMutableList()
+        next[index] = target.copy(blocks = nextBlocks)
+        applyLocalExternalMessages(session, next)
+        return true
+    }
+
+    /** 删除当前外部会话的一条消息；删除用户消息时连同后续消息一起移除，返回被移除的消息 id。 */
+    fun deleteMessage(messageId: String): List<String>? {
+        val session = _activeExternalSession.value ?: return null
+        val index = externalRawMessages.indexOfFirst { it.id == messageId }
+        if (index < 0) return null
+        val target = externalRawMessages[index]
+        val isUser = target.role.equals("user", ignoreCase = true)
+        val deletedIds = if (isUser) {
+            externalRawMessages.subList(index, externalRawMessages.size).map { it.id }
+        } else {
+            listOf(target.id)
+        }
+        val next = if (isUser) {
+            externalRawMessages.take(index)
+        } else {
+            externalRawMessages.filterIndexed { i, _ -> i != index }
+        }
+        applyLocalExternalMessages(session, next)
+        return deletedIds
+    }
+
+    /**
+     * 回滚当前外部会话到指定消息之前：移除目标消息及其后的消息，返回目标消息的文本与附件供输入框回填。
+     */
+    fun rewindMessage(messageId: String): ExternalRewindResult? {
+        val session = _activeExternalSession.value ?: return null
+        val index = externalRawMessages.indexOfFirst { it.id == messageId }
+        if (index < 0) return null
+        val target = externalRawMessages[index]
+        val uiMessage = ExternalSessionUiMapper.toUiMessages(
+            listOf(target),
+            externalAttachmentContext(session),
+            ExternalSessionUiMapper.attachmentFallback(currentLocaleContext())
+        ).firstOrNull { it.id == target.id } ?: return null
+        applyLocalExternalMessages(session, externalRawMessages.take(index))
+        return ExternalRewindResult(uiMessage.content, uiMessage.attachments)
+    }
+
+    private fun applyLocalExternalMessages(session: ExternalSessionSummary, messages: List<ExternalSessionMessage>) {
+        val watchState = externalWatchState
+        val applied = watchState?.applyLocalReplace(watchState.currentEpoch(), messages) == true
+        externalRawMessages = if (applied) watchState!!.messages() else messages
+        _externalMessagesState.value = _externalMessagesState.value.copy(
+            sessionId = session.id,
+            messages = ExternalSessionUiMapper.toUiMessages(
+                externalRawMessages,
+                externalAttachmentContext(session),
+                ExternalSessionUiMapper.attachmentFallback(currentLocaleContext())
+            ),
+            loaded = true
+        )
     }
 
     fun rename(session: ExternalSessionSummary, newTitle: String) {
@@ -480,6 +566,7 @@ class ExternalSessionController(
         workflowId = response.workflowId ?: request.workflowId,
         providerId = response.providerId ?: request.providerId,
         model = response.model ?: request.model,
+        reasoningEffort = response.reasoningEffort ?: request.reasoningEffort,
         pluginVersion = response.pluginVersion.ifBlank { request.pluginVersion }
     )
 
@@ -829,7 +916,10 @@ class ExternalSessionController(
                 messages = _externalMessagesState.value.messages + userUiMessage
             )
         }
-        val workspacePath = projectRoot.ifBlank { session.workspaceId ?: currentWorkspace.value }
+        // 带工作区 ID 时只按 ID 解析归属：传路径会触发与已注册工作区路径的一致性校验。
+        val workspacePath = projectRoot.ifBlank {
+            if (session.workspaceId.isNullOrBlank()) currentWorkspace.value else ""
+        }
         val launchJob = agentRunManager.launchExternalTurn(
             externalSessionId = session.id,
             workflowId = session.workflowId,
@@ -838,6 +928,7 @@ class ExternalSessionController(
             history = historySnapshot,
             providerId = session.providerId,
             model = session.model,
+            reasoningEffort = session.reasoningEffort,
             workspaceId = session.workspaceId,
             backendId = session.backendId,
             sessionRef = SessionRef.External(

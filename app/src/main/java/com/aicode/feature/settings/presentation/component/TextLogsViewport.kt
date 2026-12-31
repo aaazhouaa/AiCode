@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -64,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.aicode.R
 import com.aicode.core.theme.LogLevelColors
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.util.LogLevel
 import com.aicode.feature.settings.presentation.LogLevelFilter
@@ -84,6 +84,7 @@ import compose.icons.feathericons.MessageSquare
 import compose.icons.feathericons.Tag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.aicode.core.ui.AppIcon
 
 /** 文本型日志视口（应用日志 & 崩溃追踪共用）。 */
 @Composable
@@ -101,15 +102,16 @@ internal fun TextLogsViewport(
 ) {
     val isAppSource = state.source == LogSourceTab.APP
     val hasActiveFilter = query.isNotBlank() ||
-        state.filterServerName != null ||
+        state.sourceFilter != null ||
         state.filterTag != null ||
         state.levelFilter != LogLevelFilter.ALL
+    val navBottom = rememberNavigationBarBottomInset()
 
     if (entries.isEmpty()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = 72.dp),
+                .padding(bottom = 72.dp + navBottom),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -152,7 +154,7 @@ internal fun TextLogsViewport(
         }
     }
 
-    LaunchedEffect(followLatest, isAppSource, state.selectedFileName, state.filterServerName, state.filterTag, state.levelFilter) {
+    LaunchedEffect(followLatest, isAppSource, state.selectedFileName, state.sourceFilter, state.filterTag, state.levelFilter) {
         if (followLatest && isAppSource) {
             while (true) {
                 delay(3000)
@@ -161,7 +163,7 @@ internal fun TextLogsViewport(
         }
     }
 
-    LaunchedEffect(entries.size, state.selectedFileName, state.filterServerName, state.filterTag, state.levelFilter, followLatest) {
+    LaunchedEffect(entries.size, state.selectedFileName, state.sourceFilter, state.filterTag, state.levelFilter, followLatest) {
         if (followLatest && entries.isNotEmpty() && searchMode != LogSearchMode.FIND) {
             listState.scrollToItem(entries.lastIndex)
         }
@@ -231,7 +233,7 @@ internal fun TextLogsViewport(
                             enabled = matchIndices.isNotEmpty(),
                             modifier = Modifier.size(24.dp)
                         ) {
-                            Icon(FeatherIcons.ChevronUp, contentDescription = null, modifier = Modifier.size(14.dp))
+                            AppIcon(FeatherIcons.ChevronUp, contentDescription = null, modifier = Modifier.size(14.dp))
                         }
                         IconButton(
                             onClick = {
@@ -242,7 +244,7 @@ internal fun TextLogsViewport(
                             enabled = matchIndices.isNotEmpty(),
                             modifier = Modifier.size(24.dp)
                         ) {
-                            Icon(FeatherIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
+                            AppIcon(FeatherIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
                         }
                     }
                 } else if (state.hasMoreEarlier) {
@@ -277,7 +279,7 @@ internal fun TextLogsViewport(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = Spacing.xs, bottom = 76.dp)
+                contentPadding = PaddingValues(top = Spacing.xs, bottom = 76.dp + navBottom)
             ) {
                 itemsIndexed(entries) { index, entry ->
                     if (index > 0) {
@@ -322,7 +324,7 @@ internal fun TextLogsViewport(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = Spacing.md, bottom = 76.dp),
+                .padding(end = Spacing.md, bottom = 76.dp + navBottom),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             AnimatedVisibility(visible = showScrollTop, enter = fadeIn(), exit = fadeOut()) {
@@ -410,7 +412,7 @@ private fun FloatingJumpButton(
             modifier = Modifier.size(34.dp),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
+            AppIcon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = MaterialTheme.colorScheme.onSurface,
@@ -512,7 +514,7 @@ private fun GroupedLogItemView(
                 }
                 if (copied) {
                     Spacer(Modifier.width(6.dp))
-                    Icon(
+                    AppIcon(
                         FeatherIcons.Check,
                         contentDescription = stringResource(R.string.log_copied),
                         tint = MaterialTheme.colorScheme.primary,
@@ -559,7 +561,7 @@ private fun GroupedLogItemView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Icon(
+                    AppIcon(
                         imageVector = if (stackExpanded) FeatherIcons.ChevronDown else FeatherIcons.ChevronRight,
                         contentDescription = null,
                         tint = stackAccentColor,
@@ -704,7 +706,7 @@ private fun LogActionRow(
             .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
+        AppIcon(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,

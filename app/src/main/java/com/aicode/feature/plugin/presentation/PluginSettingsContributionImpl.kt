@@ -1,6 +1,8 @@
 package com.aicode.feature.plugin.presentation
 
 import android.net.Uri
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -12,12 +14,14 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.core.plugin.PluginPage
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.plugin.domain.InstalledPlugin
+import com.aicode.feature.plugin.domain.PluginManifestParser
 import com.aicode.feature.plugin.domain.PluginStatus
 import com.aicode.feature.settings.plugin.PluginDevProjectRef
 import com.aicode.feature.settings.plugin.PluginSettingsContribution
@@ -25,6 +29,7 @@ import com.aicode.feature.settings.plugin.PluginSettingsController
 import com.aicode.feature.settings.plugin.PluginStoreItemRef
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Singleton
@@ -61,6 +66,8 @@ private class PluginSettingsControllerImpl(
 
     override fun uninstall(id: String) = viewModel.uninstall(id)
 
+    override fun reloadDevelopment(dirName: String) = viewModel.reloadDevProject(dirName)
+
     override fun displayName(plugin: InstalledPlugin, languageTag: String): String =
         plugin.displayName(languageTag)
 
@@ -84,6 +91,18 @@ private class PluginSettingsControllerImpl(
     @Composable
     override fun ImportHost() {
         PluginImportHost(viewModel = viewModel)
+    }
+
+    @Composable
+    override fun AddSheet(onImportFile: () -> Unit, onDismiss: () -> Unit) {
+        PluginAddSheet(
+            viewModel = viewModel,
+            onImportFile = onImportFile,
+            onDismiss = {
+                viewModel.resetRepositoryResolve()
+                onDismiss()
+            }
+        )
     }
 
     @Composable
@@ -115,6 +134,7 @@ private class PluginSettingsControllerImpl(
         val devProjects by viewModel.devProjects.collectAsStateWithLifecycle()
         val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
         val devRefreshing by viewModel.devRefreshing.collectAsStateWithLifecycle()
+        val pendingToggles by viewModel.pendingToggles.collectAsStateWithLifecycle()
         PluginsSection(
             plugins = plugins,
             loaded = loaded,
@@ -130,20 +150,25 @@ private class PluginSettingsControllerImpl(
             onRefreshRuntimeStatus = viewModel::refreshRuntimeStatus,
             onRefreshDevProjects = viewModel::refreshDevProjects,
             onOpenDevDetail = { project ->
-                openedDevProject = project
-                onOpenDevDetail(project.toRef())
+                plugins.firstOrNull { it.id == PluginManifestParser.developmentPluginId(project.pluginId) }
+                    ?.let(onOpenDetail)
+                    ?: run {
+                        openedDevProject = project
+                        onOpenDevDetail(project.toRef())
+                    }
             },
             onSetDevEnabled = { project, enabled ->
-                val installed = plugins.firstOrNull { it.id == project.pluginId }
+                val installed = plugins.firstOrNull { it.id == PluginManifestParser.developmentPluginId(project.pluginId) }
                 when {
                     installed != null -> if (installed.status == PluginStatus.OK) {
                         viewModel.setEnabled(installed.id, enabled)
                     }
-                    enabled && project.error == null -> viewModel.installDevProject(project)
+                    enabled && project.error == null -> viewModel.enableDevProject(project)
                 }
             },
             onOpenDetail = onOpenDetail,
             onToggleEnabled = { plugin, enabled -> viewModel.setEnabled(plugin.id, enabled) },
+            pendingToggles = pendingToggles,
             onShowStorePreview = viewModel::showPreview,
             onOpenStoreDetail = { item ->
                 openedStoreItem = item
@@ -163,9 +188,11 @@ private class PluginSettingsControllerImpl(
         val backupGrantedPluginIds by viewModel.backupGrantedPluginIds.collectAsStateWithLifecycle()
         val chatDisplayGrants by viewModel.chatDisplayGrants.collectAsStateWithLifecycle()
         val shizukuState by viewModel.shizukuState.collectAsStateWithLifecycle()
+        val pendingToggles by viewModel.pendingToggles.collectAsStateWithLifecycle()
         PluginDetailSection(
             plugin = plugin,
             onToggleEnabled = { viewModel.setEnabled(plugin.id, it) },
+            pendingToggle = pendingToggles[plugin.id],
             bridgeFactory = { page, post, onClosePage ->
                 viewModel.createWebBridge(
                     page = page,
@@ -208,17 +235,11 @@ private class PluginSettingsControllerImpl(
 
     @Composable
     override fun DevDetailSection(project: PluginDevProjectRef) {
-        val plugins by viewModel.plugins.collectAsStateWithLifecycle()
         val devProjects by viewModel.devProjects.collectAsStateWithLifecycle()
         val current = devProjects.firstOrNull { it.dirName == project.dirName }
             ?: openedDevProject?.takeIf { it.dirName == project.dirName }
             ?: return
-        PluginDevDetailSection(
-            project = current,
-            plugins = plugins,
-            devRootPath = viewModel.devRootPath,
-            onInstall = { viewModel.installDevProject(current) }
-        )
+        PluginDevDetailSection(project = current)
     }
 
     @Composable
@@ -233,8 +254,10 @@ private class PluginSettingsControllerImpl(
         val themeFontScale = LocalConfiguration.current.fontScale
         val colorScheme = MaterialTheme.colorScheme
         val semanticColors = MaterialTheme.semanticColors
-        val themeVariables = remember(colorScheme, semanticColors, themeFontScale) {
-            PluginThemeTokens.variables(colorScheme, semanticColors, themeFontScale)
+        val density = LocalDensity.current
+        val safeAreaBottom = (WindowInsets.navigationBars.getBottom(density) / density.density).roundToInt()
+        val themeVariables = remember(colorScheme, semanticColors, themeFontScale, safeAreaBottom) {
+            PluginThemeTokens.variables(colorScheme, semanticColors, themeFontScale, safeAreaBottom)
         }
         val themeBackground = MaterialTheme.semanticColors.pageBackground.toArgb()
         // 仅当本次会话实际打开过插件页（lastPageKey 非空）且缓存因内存回收被清空时才按需预热，

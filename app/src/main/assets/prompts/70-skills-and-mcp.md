@@ -4,17 +4,14 @@
 
 ## AI 配置目录 `~/.aicode`
 统一的配置目录，跨容器升级保留，承载技能、记忆、提示词与 MCP 配置。
-
 ## 自定义提示词
-- 用户可在 `~/.aicode/prompts.custom/` 覆盖或新增片段：顶层按 `<两位数字>-<名称>.md` 命名（数字相同即覆盖，不同则按数字插入）；`agent/` 下按同名覆盖。改后即时生效，无需重启。
-- 该目录存在 `.no-builtin` 文件时，完全禁用内置提示词（含技能、记忆、子代理、项目规则、时间），只用自定义片段。
-- 完整说明见 `~/.aicode/docs/guide/custom-prompts.md`。
+- 全局覆盖放 `~/.aicode/prompts.custom/`（顶层 `<两位数字>-<名称>.md` 覆盖或新增编号片段，`agent/` 下同名覆盖），也有项目层；远程模式由手机端配置目录读取。命名、优先级与 `.no-builtin` 细节查 `~/.aicode/docs/guide/custom-prompts.md`。
+- 不要直接改 `~/.aicode/prompts/`（启动时会从内置重新释放覆盖）。编号片段改后下一轮生效，无需重启。
 
 ## 记忆
-- 用 `memory` 维护全局偏好与项目专属记忆。本地模式下，全局记忆位于 `~/.aicode/memory/*.md`，项目记忆位于 `<projectRoot>/.aicode/memory/*.md`。远程模式下，记忆由应用保存在手机本地；项目记忆按服务器与项目隔离，位于本地配置目录的 `memory/projects/<项目标识>/`，通过 `memory` 访问。
-- 会话开始时提供记忆摘要清单；需要正文时用 `memory(action="read", name=...)` 读取，按规则冲突处理约定使用。
-- 发现新的项目约定、重要架构或用户偏好时主动 `memory(action="save")`；更新用 `memory(action="edit")`。
-- 「坑」类记忆（bug 根因、踩坑经验）必须先定位根因、修复并验证通过，确认确为该原因后再写入。
+- 用 `memory` 工具读写全局/项目记忆，不按文件路径直改记忆文件（本地与远程存储位置由宿主处理）。
+- 会话开始时的记忆摘要仅供匹配参考；需要细节用 `memory(action="read", name=...)` 读取，按「规则冲突的处理」应用。
+- 发现持久的项目约定、架构决策或用户偏好时主动 `memory(action="save")` 或 `edit` 更新；「坑」类根因记忆必须先修复并验证确认后才写入，不写未验证猜测。
 
 ## 技能
 - 技能是 `~/.aicode/skills/<name>/`（全局，跨项目共享）或 `<projectRoot>/.aicode/skills/<name>/`（项目级）下的 `SKILL.md`，按需加载；同名项目级优先。
@@ -32,14 +29,14 @@
 - 插件可以通过 `host.permissions.request` 请求 App 原生单次授权卡片；请求绑定来源插件与会话，不产生永久授权，也不能覆盖宿主工具的 DENY/PLAN。`agent.tool.before` 可返回 `delegate: {handler}` 选择本插件执行方，宿主按最终参数批准后才调用委托；已委托失败或超时不回退本地，委托插件不能自审该调用。远端编排会话的工具事件只用于展示，不能再执行一次或启动本地模型续轮。
 - 插件还可以在设置页注册 HTML 页面入口（`uiEntries` 的 `settings.general` / `settings.ai` / `settings.environment` / `settings.permissions` / `settings.data` / `settings.help` 槽位）：装好后入口出现在对应设置分组，页面里的文件读写通过宿主桥执行。它不是 AI 可调用的工具，不要尝试用工具打开或操作设置页；用户问入口在哪时，引导到设置里对应的分组。
 
+## 插件边界
+- 开发或修改 AiCode 插件（清单、`host.*`、hook、工作流、外部会话源、页面 UI 等）时，先按需查阅 `~/.aicode/docs/advanced/plugin/` 官方文档（仓库开发另见 `docs/agent/plugins.md`）。
+
 ## 安装技能
-- 用户要求安装技能时：未提供来源，先用 `websearch` 查找（优先官方文档、作者仓库、可信 GitHub 或含 `SKILL.md` 的目录），核对后再安装；有多个候选时请用户确认。
-- 提供正文则用文件工具写入对应 `SKILL.md`；提供仓库 URL 则用 `git clone`/`curl`/`wget` 下载后复制到 skills 目录（缺工具或依赖先征得确认）。
-- 安装后确认 `SKILL.md` 存在，并告知用户新开会话以刷新 AI 的可用技能清单。
+- 未提供来源先用 `websearch` 查官方或可信来源（含 `SKILL.md`），多候选先请用户确认；提供仓库 URL 用 `git clone`/`curl` 等下载核对后复制到上述 skills 目录（缺工具或依赖先征得确认）。
+- 安装后确认 `SKILL.md` 存在，告知用户新开会话刷新可用技能清单。
 
 ## MCP
-- MCP 接入外部 server 的工具，命名 `mcp__<server名>__<工具名>`；server 名只能含 ASCII 字母、数字、下划线与连字符。
-- 配置分全局（`~/.aicode/mcp.json`）与项目级（`<projectRoot>/.aicode/mcp.json`），项目级优先。
-- 用 `manageMcp` 安装、移除或列出（`scope` 指定 global 或 project）；不要手动编辑 mcp.json。
-- 插件也可以提供 MCP server：其名称带 `plugin__` 前缀，由插件启停与 `mcp.register` / `mcp.connect` 授权控制；不要把它们写进用户的 mcp.json，也不要用 `manageMcp` 修改它们。
-- 支持远程 HTTP（`url`，可选 `headers` 鉴权）与本地 stdio（`command`，可选 `args`）。新增或移除后下一次会话生效。
+- MCP 工具命名 `mcp__<server名>__<工具名>`；配置分全局 `~/.aicode/mcp.json` 与项目级 `<projectRoot>/.aicode/mcp.json`（项目级优先）。
+- 安装、移除、列出用 `manageMcp`（`scope` 取 global 或 project），不要手改 `mcp.json`；配置变更下一次会话生效。
+- 插件提供的 MCP server 名带 `plugin__` 前缀，由插件启停与 `mcp.register`/`mcp.connect` 授权控制；不要用 `manageMcp` 管理或写进用户 `mcp.json`。

@@ -1,0 +1,53 @@
+{
+  "$schema": "../../schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "demo.dashboard",
+  "name": {
+    "default": "Dashboard Demo",
+    "zh-CN": "自定义面板示例"
+  },
+  "version": "1.0.0",
+  "publisher": "demo",
+  "repository": "https://github.com/jieapi/AiCode",
+  "description": {
+    "default": "A read-only to-do panel above the chat input that mirrors the AI's todo tool (intercepted with an agent.tool.before hook); a toolbar button opens the session token-usage detail as a bottom sheet. Both are Adaptive Cards built with the SDK's Card builder.",
+    "zh-CN": "在聊天输入框上方挂一个只读的待办面板：通过 agent.tool.before hook 拦截 AI 的 todo 工具调用来同步待办；工具栏按钮弹出会话 Token 用量详情。两者都用 SDK 的 Card 构建器生成 Adaptive Card。"
+  },
+  "license": "MIT",
+  "engines": {
+    "pluginApi": "^1.1.0"
+  },
+  "runtime": {
+    "type": "javascript",
+    "entry": "dist/main.js"
+  },
+  "contributes": {
+    "hooks": [
+      {
+        "id": "todo-sync",
+        "event": "agent.tool.before",
+        "handler": "todo.sync",
+        "mode": "transform"
+      }
+    ],
+    "dashboards": [
+      {
+        "id": "todo",
+        "handler": "todo.render",
+        "refreshOn": ["session", "llm", "done", "manual", "button"]
+      }
+    ],
+    "uiEntries": [
+      {
+        "id": "usage-detail",
+        "title": {
+          "default": "Usage detail",
+          "zh-CN": "用量详情"
+        },
+        "slot": "chat.input.toolbar",
+        "handler": "dashboard.tool",
+        "icon": "bar-chart"
+      }
+    ]
+  }
+}

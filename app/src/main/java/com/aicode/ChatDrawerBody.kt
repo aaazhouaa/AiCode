@@ -21,6 +21,7 @@ import com.aicode.core.ui.ImageViewerState
 import com.aicode.core.util.ApkInstaller
 import com.aicode.feature.agent.presentation.AIAgentViewModel
 import com.aicode.feature.agent.domain.model.AgentAttachment
+import com.aicode.feature.agent.presentation.ExternalSessionCreateOutcome
 import com.aicode.feature.agent.presentation.WorkspaceSessionGroup
 import com.aicode.feature.agent.presentation.component.ChatDrawerContent
 import com.aicode.feature.agent.presentation.component.LocalChatAnimationsEnabled
@@ -104,7 +105,7 @@ internal fun ChatDrawerBody(
     val dateGroupOverrides by agentViewModel.sessionDateGroups.overrides.collectAsStateWithLifecycle()
     val isLoadingSessions by agentViewModel.isLoadingSessions.collectAsStateWithLifecycle()
     val isInitializingWorkspace by workspaceViewModel.isInitializing.collectAsStateWithLifecycle()
-    val externalSessionGroups by agentViewModel.externalSessionGroups.collectAsStateWithLifecycle()
+    val unplacedExternalSessionGroups by agentViewModel.unplacedExternalSessionGroups.collectAsStateWithLifecycle()
     val activeExternalSession by agentViewModel.activeExternalSession.collectAsStateWithLifecycle()
     val currentSessionId by agentViewModel.currentSessionId.collectAsStateWithLifecycle()
     val agentStates by agentViewModel.agentStates.collectAsStateWithLifecycle()
@@ -158,11 +159,18 @@ internal fun ChatDrawerBody(
             currentWorkspaceRef = currentWorkspace?.ref,
             sessionsLoading = isInitializingWorkspace || isLoadingSessions ||
                 (currentWorkspace != null && currentSessionId == null),
-            externalSessionGroups = externalSessionGroups,
+            externalSessionGroups = unplacedExternalSessionGroups,
             currentExternalSessionId = activeExternalSession?.id,
             onSelectExternalSession = { session ->
                 revealChatOnPhone()
-                agentViewModel.openExternalSession(session)
+                val ownerGroup = workspaceGroups.firstOrNull { group -> group.externalSessions.any { it.id == session.id } }
+                if (ownerGroup != null && ownerGroup.ref != currentWorkspace?.ref) {
+                    workspaceNavigation.requestWorkspaceNavigation(
+                        WorkspaceNavigation(ownerGroup.ref, ownerGroup.path, externalSession = session)
+                    )
+                } else {
+                    agentViewModel.openExternalSession(session)
+                }
                 if (modalDrawerOpen) scope.launch { drawerState.close() }
             },
             onDeleteExternalSession = { session -> agentViewModel.deleteExternalSession(session) },
@@ -252,9 +260,21 @@ internal fun ChatDrawerBody(
                 if (modalDrawerOpen) scope.launch { drawerState.close() }
             },
             onNewSessionInWorkspace = { group ->
-                workspaceNavigation.requestWorkspaceNavigation(
-                    WorkspaceNavigation(group.ref, group.path, newSession = true)
-                )
+                scope.launch {
+                    when (val outcome = agentViewModel.createExternalSessionInWorkspace(group.ref)) {
+                        is ExternalSessionCreateOutcome.Created -> workspaceNavigation.requestWorkspaceNavigation(
+                            WorkspaceNavigation(group.ref, group.path, externalSession = outcome.session)
+                        )
+                        is ExternalSessionCreateOutcome.Failed -> Toast.makeText(
+                            context,
+                            context.getString(R.string.chat_external_session_create_failed),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        ExternalSessionCreateOutcome.NotHandled -> workspaceNavigation.requestWorkspaceNavigation(
+                            WorkspaceNavigation(group.ref, group.path, newSession = true)
+                        )
+                    }
+                }
                 if (modalDrawerOpen) scope.launch { drawerState.close() }
             },
             onWorkspaceDialog = { workspaceNavigation.workspaceSidebarDialog = it },

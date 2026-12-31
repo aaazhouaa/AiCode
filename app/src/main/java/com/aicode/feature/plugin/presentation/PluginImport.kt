@@ -39,6 +39,7 @@ import com.aicode.feature.plugin.domain.PluginError
 import com.aicode.feature.plugin.domain.PluginErrorCode
 import com.aicode.core.ui.SettingsGroup
 import com.aicode.core.ui.SettingsGroupHeader
+import com.aicode.feature.plugin.domain.PluginInstallOrigin
 import java.net.URI
 
 /** 单次最多逐条列出的导入问题数，其余折叠成「还有 N 个问题」。 */
@@ -61,6 +62,13 @@ internal fun normalizeRepositoryInput(raw: String): String {
     }.getOrDefault(text)
 }
 
+/** GitHub 仓库地址只保留 `owner/repo` 用于展示；其他地址原样返回。 */
+internal fun repositoryDisplayName(repository: String): String {
+    val uri = runCatching { URI(repository) }.getOrNull() ?: return repository
+    if (!uri.host.equals("github.com", ignoreCase = true)) return repository
+    return uri.path.trim('/').removeSuffix(".git")
+}
+
 /** 导入流程的全部弹层：读取中、失败列表、预览与授权确认。放在设置页底部与其他对话框并列。 */
 @Composable
 internal fun PluginImportHost(viewModel: PluginsViewModel) {
@@ -68,7 +76,11 @@ internal fun PluginImportHost(viewModel: PluginsViewModel) {
     when (val current = state) {
         PluginImportState.Idle -> Unit
         PluginImportState.Reading -> ProgressDialog(R.string.plugins_reading)
-        is PluginImportState.Failed -> ImportFailedDialog(current.errors, onDismiss = viewModel::dismissImport)
+        is PluginImportState.Failed -> ImportFailedDialog(
+            current.errors,
+            devProject = current.devProject,
+            onDismiss = viewModel::dismissImport
+        )
         is PluginImportState.Preview -> if (!current.installImmediately || !current.installing) {
             // 商店安装进度由详情页底部按钮展示，这里不再弹「安装中」对话框。
             PluginPreviewSheet(
@@ -91,10 +103,16 @@ private fun ProgressDialog(@StringRes titleRes: Int) {
 }
 
 @Composable
-private fun ImportFailedDialog(errors: List<PluginError>, onDismiss: () -> Unit) {
+private fun ImportFailedDialog(errors: List<PluginError>, devProject: Boolean, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.plugins_import_failed_title)) },
+        title = {
+            Text(
+                stringResource(
+                    if (devProject) R.string.plugins_dev_enable_failed_title else R.string.plugins_import_failed_title
+                )
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 errors.take(MAX_LISTED_ERRORS).forEach { error ->
@@ -163,10 +181,17 @@ private fun PluginPreviewSheet(
             )
             state.sourceLabel?.let { source ->
                 Text(
-                    text = if (state.officialSource) {
-                        stringResource(R.string.plugins_install_source_official, source)
-                    } else {
-                        stringResource(R.string.plugins_install_source_community, source)
+                    text = when {
+                        state.origin.kind == PluginInstallOrigin.KIND_REPOSITORY -> stringResource(
+                            if (state.officialSource) {
+                                R.string.plugins_install_source_repository_official
+                            } else {
+                                R.string.plugins_install_source_repository_community
+                            },
+                            source
+                        )
+                        state.officialSource -> stringResource(R.string.plugins_install_source_official, source)
+                        else -> stringResource(R.string.plugins_install_source_community, source)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -285,7 +310,13 @@ internal fun pluginErrorMessage(error: PluginError): String {
         PluginErrorCode.FILE_MISSING -> stringResource(R.string.plugins_error_file_missing, detail)
         PluginErrorCode.CONTENT_INVALID -> stringResource(R.string.plugins_error_content_invalid, detail)
         PluginErrorCode.THEME_DEV_UNSUPPORTED -> stringResource(R.string.plugin_theme_dev_unsupported)
+        PluginErrorCode.DEV_DEPENDENCIES_MISSING -> stringResource(R.string.plugins_error_dev_dependencies_missing, detail)
+        PluginErrorCode.DEV_BUILD_FAILED -> stringResource(R.string.plugins_error_dev_build_failed, detail)
         PluginErrorCode.STORAGE_FAILED -> stringResource(R.string.plugins_error_storage_failed)
         PluginErrorCode.PREVIEW_EXPIRED -> stringResource(R.string.plugins_error_preview_expired)
+        PluginErrorCode.REPOSITORY_INVALID -> stringResource(R.string.plugins_error_repository_invalid)
+        PluginErrorCode.REPOSITORY_UNREACHABLE -> stringResource(R.string.plugins_error_repository_unreachable)
+        PluginErrorCode.RELEASE_NOT_FOUND -> stringResource(R.string.plugins_error_release_not_found)
+        PluginErrorCode.DOWNLOAD_FAILED -> stringResource(R.string.plugins_error_download_failed)
     }
 }

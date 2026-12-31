@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,9 +40,9 @@ import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.dialogTextFieldColors
-import java.net.URI
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.AlertCircle
+import com.aicode.core.ui.AppIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,7 +55,7 @@ internal fun UnofficialPluginInstallSheet(
 ) {
     var step by rememberSaveable(item.source.id, item.plugin.id) { mutableStateOf(0) }
     var repositoryInput by rememberSaveable(item.source.id, item.plugin.id) { mutableStateOf("") }
-    val repositoryValue = repositoryConfirmationValue(item.plugin.repository)
+    val repositoryValue = repositoryDisplayName(item.plugin.repository)
     val repositoryMatches = normalizeRepositoryInput(repositoryInput) ==
         normalizeRepositoryInput(item.plugin.repository)
     val languageTag = currentLanguageTag()
@@ -159,7 +158,7 @@ internal fun UnofficialPluginInstallSheet(
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                Icon(FeatherIcons.AlertCircle, contentDescription = null)
+                                AppIcon(FeatherIcons.AlertCircle, contentDescription = null)
                                 Text(
                                     text = stringResource(R.string.plugins_unofficial_risk_notice),
                                     style = MaterialTheme.typography.bodyMedium,
@@ -263,10 +262,4 @@ internal fun UnofficialPluginInstallSheet(
             }
         }
     }
-}
-
-private fun repositoryConfirmationValue(repository: String): String {
-    val uri = runCatching { URI(repository) }.getOrNull() ?: return repository
-    if (!uri.host.equals("github.com", ignoreCase = true)) return repository
-    return uri.path.trim('/').removeSuffix(".git")
 }

@@ -2,11 +2,13 @@ package com.aicode.feature.agent.presentation
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aicode.R
 import com.aicode.core.share.SharedFileReceiver
 import com.aicode.core.share.SharedFileRequest
+import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.command.SlashCommand
 import com.aicode.feature.agent.domain.command.SlashCommandRegistry
 import com.aicode.feature.agent.domain.mention.FileMentionRepository
@@ -20,6 +22,8 @@ import com.aicode.feature.agent.domain.model.ReasoningEffort
 import com.aicode.feature.agent.domain.model.TodoItem
 import com.aicode.feature.agent.domain.permission.PermissionChoice
 import com.aicode.feature.agent.domain.session.AgentChatRequest
+import com.aicode.feature.agent.domain.session.ChatObservationEvents
+import com.aicode.feature.agent.domain.session.ExternalSessionObservation
 import com.aicode.feature.agent.domain.session.external.ExternalSessionGroup
 import com.aicode.feature.agent.domain.session.external.ExternalSessionSummary
 import com.aicode.feature.agent.domain.session.external.ExternalSessionPort
@@ -54,6 +58,7 @@ import com.aicode.core.workspace.FileAccessProvider
 import com.aicode.core.workspace.model.WorkspaceRef
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -72,6 +77,13 @@ enum class EnqueueAgentRequestResult {
     Accepted,
     ExternalSessionBusy,
     AttachmentsUnsupported
+}
+
+/** 在插件注册的工作区里新建会话时，插件侧的处理结果。 */
+sealed interface ExternalSessionCreateOutcome {
+    data class Created(val session: ExternalSessionSummary) : ExternalSessionCreateOutcome
+    data object NotHandled : ExternalSessionCreateOutcome
+    data class Failed(val error: Throwable) : ExternalSessionCreateOutcome
 }
 
 /**
@@ -101,6 +113,7 @@ class AIAgentViewModel @Inject constructor(
     private val externalSessionWatch: ExternalSessionWatch,
     private val languageSettings: AppLanguageSettings,
     private val sessionCoordinator: SessionCoordinator,
+    private val observationEvents: ChatObservationEvents,
     private val history: ChatHistoryCoordinator,
     private val approvals: ApprovalCoordinator,
     private val drafts: ChatDraftStore,
@@ -123,8 +136,6 @@ class AIAgentViewModel @Inject constructor(
         sessionCoordinator.onHostCleared()
         super.onCleared()
     }
-
-    val externalSessionGroups: StateFlow<List<ExternalSessionGroup>> = externalSessionPort.groups
 
     val externalSessions = ExternalSessionController(
         context = context,
@@ -151,6 +162,10 @@ class AIAgentViewModel @Inject constructor(
 
         override fun leaveExternalSession() {
             externalSessions.leaveForLocalSwitch()
+        }
+
+        override fun openExternalSession(session: ExternalSessionSummary) {
+            externalSessions.open(session)
         }
 
         override fun resetExternalForWorkspaceSwitch() {
@@ -252,24 +267,44 @@ class AIAgentViewModel @Inject constructor(
         sessionCoordinator.prepareFollowSession(workspaceRef, workspacePath, sessionId, messageId, sessionHost)
     }
 
+    /** 侧栏组头「新建」已先问过插件，这里只落本地新会话；焦点不在目标工作区时挂起到切区后。 */
     fun prepareNewSessionInWorkspace(workspaceRef: WorkspaceRef, workspacePath: String) {
         if (sessionCoordinator.prepareNewSessionInWorkspace(workspaceRef, workspacePath, sessionHost)) {
-            newSession()
+            newLocalSession()
+        }
+    }
+
+    fun prepareOpenExternalSession(workspaceRef: WorkspaceRef, workspacePath: String, session: ExternalSessionSummary) {
+        if (sessionCoordinator.prepareOpenExternalSession(workspaceRef, workspacePath, session, sessionHost)) {
+            externalSessions.open(session)
         }
     }
 
     /** 若当前选中的本地会话已在会话管理页被删除或移走，切到当前工作区其余会话或补建空会话。 */
     fun ensureCurrentSessionStillInWorkspace() = viewModelScope.launch {
         if (externalSessions.activeSession.value != null) return@launch
-        sessionCoordinator.ensureCurrentSelection()
+        sessionCoordinator.ensureCurrentSelection(sessionHost)
     }
 
     private val backendSessions = sessionCoordinator.allSessions()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** 侧边栏按当前执行后端的工作区分组，组内为根会话。 */
+    private val sidebarGroups: StateFlow<SessionCoordinator.SidebarSessionGroups> =
+        sessionCoordinator.sidebarGroups(backendSessions, externalSessionPort.groups)
+            .stateIn(
+                viewModelScope,
+                SharingStarted.Eagerly,
+                SessionCoordinator.SidebarSessionGroups(emptyList(), emptyList())
+            )
+
+    /** 侧边栏按当前执行后端的工作区分组，组内为根会话与归属到该工作区的外部会话。 */
     val workspaceSessionGroups: StateFlow<List<WorkspaceSessionGroup>> =
-        sessionCoordinator.groups(backendSessions)
+        sidebarGroups.map { it.workspace }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** 未能对应已注册工作区的外部会话，仍按插件分组展示在侧栏顶部。 */
+    val unplacedExternalSessionGroups: StateFlow<List<ExternalSessionGroup>> =
+        sidebarGroups.map { it.unplacedExternal }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val sessions: StateFlow<List<ChatSession>> = sessionCoordinator.sessions(workspaceSessionGroups)
@@ -687,7 +722,46 @@ class AIAgentViewModel @Inject constructor(
         agentRunManager.stopAgentSession(sessionId)
     }
 
-    fun newSession() = viewModelScope.launch { sessionCoordinator.newSession(sessionHost) }
+    /**
+     * 问插件是否接管在目标工作区新建会话：只有该后端所属插件有来源声明 `createSession` 才会发起 IPC。
+     * 插件报错映射为 [ExternalSessionCreateOutcome.Failed]，由调用方提示且不回退本地新建。
+     */
+    suspend fun createExternalSessionInWorkspace(workspaceRef: WorkspaceRef): ExternalSessionCreateOutcome =
+        try {
+            externalSessions.createSessionInWorkspace(workspaceRef)
+                ?.let { ExternalSessionCreateOutcome.Created(it) }
+                ?: ExternalSessionCreateOutcome.NotHandled
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "插件新建外部会话失败: ${workspaceRef.stableKey}", e)
+            ExternalSessionCreateOutcome.Failed(e)
+        }
+
+    /** 聊天页「新建会话」：当前工作区由插件接管时打开插件会话，否则本地新建；插件报错只提示不回退。 */
+    fun newSession() = viewModelScope.launch {
+        val ref = sessionCoordinator.currentWorkspaceModel.value?.ref
+        if (ref != null) {
+            when (val outcome = createExternalSessionInWorkspace(ref)) {
+                is ExternalSessionCreateOutcome.Created -> {
+                    externalSessions.open(outcome.session)
+                    return@launch
+                }
+                is ExternalSessionCreateOutcome.Failed -> {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.chat_external_session_create_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@launch
+                }
+                ExternalSessionCreateOutcome.NotHandled -> Unit
+            }
+        }
+        newLocalSession()
+    }
+
+    private fun newLocalSession() = viewModelScope.launch { sessionCoordinator.newSession(sessionHost) }
 
     fun setCurrentSessionId(id: String) {
         externalSessions.leaveForLocalSwitch()
@@ -700,6 +774,19 @@ class AIAgentViewModel @Inject constructor(
     }
 
     fun setSessionReasoningEffort(effort: ReasoningEffort) {
+        val active = externalSessions.activeSession.value
+        if (active != null) {
+            if (active.reasoningEffort != effort.name) {
+                externalSessions.updateSummary { it.copy(reasoningEffort = effort.name) }
+                observationEvents.reasoningEffortChanged(
+                    sessionId = active.id,
+                    previousEffort = active.reasoningEffort,
+                    effort = effort.name,
+                    workspaceRef = observationEvents.captureWorkspaceRef()
+                )
+            }
+            return
+        }
         val sid = currentSessionId.value ?: return
         viewModelScope.launch { sessionCoordinator.setReasoningEffort(sid, effort) }
     }
@@ -722,8 +809,20 @@ class AIAgentViewModel @Inject constructor(
     }
 
     fun setSessionProviderModel(providerId: String, model: String) {
-        if (externalSessions.activeSession.value != null) {
+        val active = externalSessions.activeSession.value
+        if (active != null) {
             externalSessions.updateSummary { it.copy(providerId = providerId, model = model) }
+            // 外部会话同样向观察者发布模型切换，插件据此同步自己的会话模型。
+            if (active.providerId != providerId || active.model != model) {
+                observationEvents.modelChanged(
+                    sessionId = active.id,
+                    previousProviderId = active.providerId,
+                    previousModel = active.model,
+                    providerId = providerId,
+                    model = model,
+                    workspaceRef = observationEvents.captureWorkspaceRef()
+                )
+            }
             return
         }
         val sid = currentSessionId.value ?: return
@@ -778,7 +877,29 @@ class AIAgentViewModel @Inject constructor(
 
     fun openExternalSession(session: ExternalSessionSummary) = externalSessions.open(session)
 
-    fun deleteExternalSession(session: ExternalSessionSummary) = externalSessions.delete(session)
+    fun deleteExternalSession(session: ExternalSessionSummary) {
+    val workspaceRef = externalWorkspaceRef(session)
+    externalSessions.delete(session) { deleted ->
+      if (deleted) {
+        observationEvents.sessionDeleted(
+          sessionId = session.id,
+          workspaceRef = workspaceRef,
+          workspacePath = null,
+          external = ExternalSessionObservation(session.pluginId, session.sourceKey)
+        )
+      }
+    }
+  }
+
+  private fun externalWorkspaceRef(session: ExternalSessionSummary): WorkspaceRef? {
+    val backendId = session.backendId?.takeIf { it.isNotBlank() }
+    val workspaceId = session.workspaceId?.takeIf { it.isNotBlank() }
+    return if (backendId != null && workspaceId != null) WorkspaceRef(backendId, workspaceId)
+    else observationEvents.captureWorkspaceRef()
+  }
+
+  private fun externalObservation(session: ExternalSessionSummary): ExternalSessionObservation =
+    ExternalSessionObservation(session.pluginId, session.sourceKey)
 
     fun renameExternalSession(session: ExternalSessionSummary, newTitle: String) =
         externalSessions.rename(session, newTitle)
@@ -811,6 +932,9 @@ class AIAgentViewModel @Inject constructor(
      */
     val rewindConflicts: StateFlow<List<String>> = history.rewindConflicts
 
+    /** 当前是否正在执行检查点回滚（恢复文件与撤销对话），用于显示进度遮罩。 */
+    val isRewinding: StateFlow<Boolean> = history.isRewinding
+
     /** UI 已展示过冲突提示，清空以免重复弹。 */
     fun clearRewindConflicts() {
         history.clearRewindConflicts()
@@ -829,6 +953,29 @@ class AIAgentViewModel @Inject constructor(
         option: RewindOption,
         onFillPrompt: (String, List<AgentAttachment>) -> Unit
     ) = viewModelScope.launch {
+        val external = externalSessions.activeSession.value
+        if (external != null) {
+            val workspaceRef = externalWorkspaceRef(external)
+            val observation = externalObservation(external)
+            if (option == RewindOption.RESTORE_CODE) {
+                observationEvents.sessionRewound(external.id, messageId, "code", workspaceRef, observation)
+                return@launch
+            }
+            val result = externalSessions.rewindMessage(messageId)
+            if (result != null) {
+                observationEvents.sessionRewound(
+                    sessionId = external.id,
+                    messageId = messageId,
+                    option = "conversation",
+                    workspaceRef = workspaceRef,
+                    external = observation
+                )
+                if (currentSessionId.value == external.id) {
+                    onFillPrompt(result.content, result.attachments)
+                }
+            }
+            return@launch
+        }
         val sessionId = currentSessionId.value ?: return@launch
         history.executeRewindOption(
             sessionId = sessionId,
@@ -859,11 +1006,41 @@ class AIAgentViewModel @Inject constructor(
     }
 
     fun updateMessageContent(messageId: String, newContent: String) = viewModelScope.launch {
+        val external = externalSessions.activeSession.value
+        if (external != null) {
+            if (externalSessions.editMessage(messageId, newContent)) {
+                observationEvents.messageEdited(
+                    sessionId = external.id,
+                    messageId = messageId,
+                    content = newContent,
+                    workspaceRef = externalWorkspaceRef(external),
+                    external = externalObservation(external)
+                )
+            }
+            return@launch
+        }
         history.updateMessageContent(messageId, newContent)
     }
 
     fun deleteMessage(messageId: String) = viewModelScope.launch {
+        val external = externalSessions.activeSession.value
+        if (external != null) {
+            val deletedIds = externalSessions.deleteMessage(messageId)
+            if (!deletedIds.isNullOrEmpty()) {
+                observationEvents.messagesDeleted(
+                    sessionId = external.id,
+                    messageIds = deletedIds,
+                    workspaceRef = externalWorkspaceRef(external),
+                    external = externalObservation(external)
+                )
+            }
+            return@launch
+        }
         history.deleteMessage(messageId)
+    }
+
+    private companion object {
+        const val TAG = "AIAgentViewModel"
     }
 }
 

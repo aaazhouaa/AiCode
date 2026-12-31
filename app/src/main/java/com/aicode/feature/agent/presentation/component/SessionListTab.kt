@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,10 +74,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
+import compose.icons.FeatherIcons
+import compose.icons.feathericons.MessageSquare
 import kotlinx.coroutines.CancellationException
 import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import com.aicode.core.ui.AppIcon
 
 /** Tab0 会话列表的渲染参数：工作区分组、外部会话源、选择态、滚动状态与回调。 */
 internal class SessionListTabState(
@@ -160,8 +162,11 @@ private fun SessionListContent(state: SessionListTabState) {
         )
     ) { mutableStateOf(emptySet<String>()) }
     val groupsByRef = remember(state.workspaceGroups) { state.workspaceGroups.associateBy { it.ref } }
-    val dateGroupsByRef = remember(state.workspaceGroups) {
-        state.workspaceGroups.associate { it.ref to buildSessionDateGroups(it.sessions) }
+    val rowsByRef = remember(state.workspaceGroups) {
+        state.workspaceGroups.associate { group -> group.ref to mergedSessionRows(group) }
+    }
+    val dateGroupsByRef = remember(rowsByRef) {
+        rowsByRef.mapValues { (_, rows) -> buildSessionDateGroups(rows) }
     }
     val refs = remember(groupsByRef) { groupsByRef.keys.toList() }
     val headerRefs = remember(refs) { refs.associateBy(::workspaceHeaderKey) }
@@ -315,7 +320,8 @@ private fun SessionListContent(state: SessionListTabState) {
                 }
             }
             if (!collapsed) {
-                if (group.sessions.isEmpty()) {
+                val rows = rowsByRef[group.ref].orEmpty()
+                if (rows.isEmpty()) {
                     item(key = "empty-$headerKey", contentType = "group-empty") {
                         Text(
                             text = stringResource(R.string.chat_no_sessions_hint),
@@ -340,91 +346,123 @@ private fun SessionListContent(state: SessionListTabState) {
                     }
                     if (!dateExpanded) return@forEachIndexed
                     itemsIndexed(
-                        items = dateGroup.sessions,
-                        key = { _, session -> session.id },
+                        items = dateGroup.rows,
+                        key = { _, row -> row.listKey },
                         contentType = { _, _ -> "session" }
-                    ) { index, session ->
+                    ) { index, row ->
                     Column(modifier = Modifier.padding(start = Spacing.md)) {
                         if (index > 0) SettingsDivider()
-                        val sessionState = state.agentStates[session.id]
-                        val isExecuting = sessionState is AgentUIState.Loading || sessionState is AgentUIState.Streaming
-                        val subSessions = state.subSessionsByParent[session.id].orEmpty()
-                        val expanded = session.id in expandedIds
-                        ChatSessionRow(
-                            session = session,
-                            selected = !state.selectionMode && state.currentExternalSessionId == null && session.id == state.currentSessionId,
-                            isExecuting = isExecuting,
-                            awaitingPermission = session.id in state.awaitingPermissionSessionIds,
-                            pinned = session.isPinned,
-                            selectionMode = state.selectionMode,
-                            checked = session.id in state.selectedSessionIds,
-                            onCheckedChange = { state.onToggleSelectSession(session) },
-                            onClick = {
-                                if (state.selectionMode) {
-                                    state.onToggleSelectSession(session)
-                                } else {
-                                    state.onSelect(session)
-                                }
-                            },
-                            onLongClick = {
-                                if (state.selectionMode) {
-                                    state.onToggleSelectSession(session)
-                                } else {
-                                    state.onLongClick(session)
-                                }
-                            },
-                            trailing = if (subSessions.isEmpty()) null else {
-                                {
-                                    SubAgentExpandToggle(
-                                        expanded = expanded,
-                                        count = subSessions.size,
-                                        onToggle = {
-                                            expandedIds = if (expanded) {
-                                                expandedIds - session.id
-                                            } else {
-                                                expandedIds + session.id
+                        when (row) {
+                            is WorkspaceSessionRow.Local -> {
+                                val session = row.session
+                                val sessionState = state.agentStates[session.id]
+                                val isExecuting = sessionState is AgentUIState.Loading || sessionState is AgentUIState.Streaming
+                                val subSessions = state.subSessionsByParent[session.id].orEmpty()
+                                val expanded = session.id in expandedIds
+                                ChatSessionRow(
+                                    session = session,
+                                    selected = !state.selectionMode && state.currentExternalSessionId == null && session.id == state.currentSessionId,
+                                    isExecuting = isExecuting,
+                                    awaitingPermission = session.id in state.awaitingPermissionSessionIds,
+                                    pinned = session.isPinned,
+                                    selectionMode = state.selectionMode,
+                                    checked = session.id in state.selectedSessionIds,
+                                    onCheckedChange = { state.onToggleSelectSession(session) },
+                                    onClick = {
+                                        if (state.selectionMode) {
+                                            state.onToggleSelectSession(session)
+                                        } else {
+                                            state.onSelect(session)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (state.selectionMode) {
+                                            state.onToggleSelectSession(session)
+                                        } else {
+                                            state.onLongClick(session)
+                                        }
+                                    },
+                                    trailing = if (subSessions.isEmpty()) null else {
+                                        {
+                                            SubAgentExpandToggle(
+                                                expanded = expanded,
+                                                count = subSessions.size,
+                                                onToggle = {
+                                                    expandedIds = if (expanded) {
+                                                        expandedIds - session.id
+                                                    } else {
+                                                        expandedIds + session.id
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                )
+                                AnimatedVisibility(
+                                    visible = expanded,
+                                    enter = expandVertically(expandFrom = androidx.compose.ui.Alignment.Top) + fadeIn(),
+                                    exit = shrinkVertically(shrinkTowards = androidx.compose.ui.Alignment.Top) + fadeOut()
+                                ) {
+                                    Column {
+                                        subSessions.forEach { sub ->
+                                            val subState = state.agentStates[sub.id]
+                                            Row(modifier = Modifier.padding(start = Spacing.lg)) {
+                                                ChatSessionRow(
+                                                    session = sub,
+                                                    selected = !state.selectionMode && state.currentExternalSessionId == null && sub.id == state.currentSessionId,
+                                                    isExecuting = subState is AgentUIState.Loading ||
+                                                        subState is AgentUIState.Streaming,
+                                                    awaitingPermission = sub.id in state.awaitingPermissionSessionIds,
+                                                    pinned = false,
+                                                    selectionMode = state.selectionMode,
+                                                    checked = sub.id in state.selectedSessionIds,
+                                                    onCheckedChange = { state.onToggleSelectSession(sub) },
+                                                    onClick = {
+                                                        if (state.selectionMode) {
+                                                            state.onToggleSelectSession(sub)
+                                                        } else {
+                                                            state.onSelect(sub)
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        if (state.selectionMode) {
+                                                            state.onToggleSelectSession(sub)
+                                                        } else {
+                                                            state.onLongClick(sub)
+                                                        }
+                                                    }
+                                                )
                                             }
                                         }
-                                    )
-                                }
-                            }
-                        )
-                        AnimatedVisibility(
-                            visible = expanded,
-                            enter = expandVertically(expandFrom = androidx.compose.ui.Alignment.Top) + fadeIn(),
-                            exit = shrinkVertically(shrinkTowards = androidx.compose.ui.Alignment.Top) + fadeOut()
-                        ) {
-                            Column {
-                                subSessions.forEach { sub ->
-                                    val subState = state.agentStates[sub.id]
-                                    Row(modifier = Modifier.padding(start = Spacing.lg)) {
-                                        ChatSessionRow(
-                                            session = sub,
-                                            selected = !state.selectionMode && state.currentExternalSessionId == null && sub.id == state.currentSessionId,
-                                            isExecuting = subState is AgentUIState.Loading ||
-                                                subState is AgentUIState.Streaming,
-                                            awaitingPermission = sub.id in state.awaitingPermissionSessionIds,
-                                            pinned = false,
-                                            selectionMode = state.selectionMode,
-                                            checked = sub.id in state.selectedSessionIds,
-                                            onCheckedChange = { state.onToggleSelectSession(sub) },
-                                            onClick = {
-                                                if (state.selectionMode) {
-                                                    state.onToggleSelectSession(sub)
-                                                } else {
-                                                    state.onSelect(sub)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                if (state.selectionMode) {
-                                                    state.onToggleSelectSession(sub)
-                                                } else {
-                                                    state.onLongClick(sub)
-                                                }
-                                            }
-                                        )
                                     }
                                 }
+                            }
+                            is WorkspaceSessionRow.External -> {
+                                val extSession = row.session
+                                val extState = state.agentStates[extSession.id]
+                                val isExecuting = extSession.running ||
+                                    extState is AgentUIState.Loading ||
+                                    extState is AgentUIState.Streaming
+                                ChatSessionRow(
+                                    session = ExternalSessionUiMapper.toChatSession(extSession, stringResource(R.string.storage_untitled_session)),
+                                    selected = !state.selectionMode && state.currentExternalSessionId == extSession.id,
+                                    isExecuting = isExecuting,
+                                    awaitingPermission = extSession.id in state.awaitingPermissionSessionIds,
+                                    pinned = extSession.isPinned,
+                                    selectionMode = false,
+                                    checked = false,
+                                    onCheckedChange = {},
+                                    onClick = { state.onSelectExternalSession(extSession) },
+                                    onLongClick = { state.onLongClickExternalSession(extSession) },
+                                    trailing = {
+                                        AppIcon(
+                                            FeatherIcons.MessageSquare,
+                                            contentDescription = extSession.pluginName,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                )
                             }
                         }
                     }
@@ -437,7 +475,7 @@ private fun SessionListContent(state: SessionListTabState) {
 
 private data class SessionDateGroup(
     val date: LocalDate,
-    val sessions: List<ChatSession>
+    val rows: List<WorkspaceSessionRow>
 )
 
 /** 日期分组是否展开：手动改过的按持久化记录，未改过的默认只展开最近（第一）组。 */
@@ -448,9 +486,9 @@ internal fun isDateGroupExpanded(
 ): Boolean = overrides?.get(dateKey) ?: isLatest
 
 /** 按本地日期归组，日期倒序；组内保留原顺序（置顶优先、更新时间倒序）。 */
-private fun buildSessionDateGroups(sessions: List<ChatSession>): List<SessionDateGroup> {
+private fun buildSessionDateGroups(rows: List<WorkspaceSessionRow>): List<SessionDateGroup> {
     val zone = ZoneId.systemDefault()
-    return sessions
+    return rows
         .groupBy { Instant.ofEpochMilli(it.updatedAt).atZone(zone).toLocalDate() }
         .entries
         .sortedByDescending { it.key }
@@ -505,6 +543,34 @@ private fun SessionDateGroupHeader(
 }
 
 private fun workspaceHeaderKey(ref: WorkspaceRef): String = "workspace:${ref.stableKey}"
+
+/** 工作区组内的一行：本地根会话或归属到该工作区的外部会话。 */
+private sealed interface WorkspaceSessionRow {
+    val pinned: Boolean
+    val updatedAt: Long
+    val listKey: String
+
+    data class Local(val session: ChatSession) : WorkspaceSessionRow {
+        override val pinned get() = session.isPinned
+        override val updatedAt get() = session.updatedAt
+        override val listKey get() = session.id
+    }
+
+    data class External(val session: ExternalSessionSummary) : WorkspaceSessionRow {
+        override val pinned get() = session.isPinned
+        override val updatedAt get() = session.updatedAt
+        override val listKey get() = "ext-${session.id}"
+    }
+}
+
+/** 工作区组内的行序：两类会话按置顶、更新时间混排，与它们各自既有的排序规则一致。 */
+private fun mergedSessionRows(group: WorkspaceSessionGroup): List<WorkspaceSessionRow> =
+    (
+        group.sessions.map<ChatSession, WorkspaceSessionRow> { WorkspaceSessionRow.Local(it) } +
+            group.externalSessions.map<ExternalSessionSummary, WorkspaceSessionRow> { WorkspaceSessionRow.External(it) }
+        ).sortedWith(
+            compareByDescending<WorkspaceSessionRow> { it.pinned }.thenByDescending { it.updatedAt }
+        )
 
 internal fun LazyListLayoutInfo.hasCollapsedWorkspaceLayout(headerKey: String, collapsedItemCount: Int): Boolean =
     totalItemsCount == collapsedItemCount && visibleItemsInfo.any { it.key == headerKey }

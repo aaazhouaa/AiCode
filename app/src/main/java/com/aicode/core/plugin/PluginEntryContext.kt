@@ -1,5 +1,7 @@
 package com.aicode.core.plugin
 
+import kotlinx.serialization.json.JsonObject
+
 /**
  * 槽位入口的调用上下文；不同槽位按需填字段。
  *
@@ -31,7 +33,9 @@ data class PluginEntryContext(
     /** 编辑器动作专用：当前文档总行数（编辑器内容，不是磁盘）。 */
     val lineCount: Int? = null,
     /** 编辑器动作专用：当前文档是否有未保存修改。 */
-    val dirty: Boolean = false
+    val dirty: Boolean = false,
+    /** 聊天入口专用：当前会话用量，与面板脚本的 `context` 同构；`chat.input.toolbar` 填入，handler 以 `context` 收到。 */
+    val dashboardContext: JsonObject? = null
 )
 
 /** 插件动作返回的一处文本替换；行列 1-based，end 为半开区间。 */
@@ -43,8 +47,9 @@ data class PluginTextEdit(
     val newText: String
 )
 
-/** 槽位动作的执行结果：提示文案与可选的编辑器修改。 */
+/** 槽位动作的执行结果：提示文案、可选的编辑器修改，以及可选的卡片（Adaptive Card JSON，由宿主弹层渲染）。 */
 data class PluginUiActionResult(
     val message: String? = null,
-    val edits: List<PluginTextEdit> = emptyList()
+    val edits: List<PluginTextEdit> = emptyList(),
+    val card: JsonObject? = null
 )

@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +30,7 @@ import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.SettingsGroupHeader
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
+import com.aicode.core.ui.AppIcon
 import compose.icons.feathericons.GitBranch
 
 /**
@@ -81,7 +81,7 @@ internal fun GitUserIdentityCard(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             trailingIcon = {
                 IconButton(onClick = { onChooseUpstream(upstreamRepoUrl) }) {
-                    Icon(
+                    AppIcon(
                         FeatherIcons.GitBranch,
                         contentDescription = stringResource(R.string.git_action_set_upstream),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -103,7 +103,7 @@ internal fun GitUserIdentityCard(
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
         ) {
-            Icon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(17.dp))
+            AppIcon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(17.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 stringResource(R.string.common_save),

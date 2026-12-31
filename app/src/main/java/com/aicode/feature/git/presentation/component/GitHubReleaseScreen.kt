@@ -27,7 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aicode.core.ui.AppIcon
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
@@ -119,7 +119,7 @@ fun GitHubReleaseScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack, enabled = !state.publishing) {
-                        Icon(
+                        AppIcon(
                             FeatherIcons.ArrowLeft,
                             contentDescription = stringResource(R.string.common_back)
                         )
@@ -225,7 +225,7 @@ fun GitHubReleaseScreen(
                                     },
                                     enabled = !state.publishing
                                 ) {
-                                    Icon(
+                                    AppIcon(
                                         FeatherIcons.ChevronDown,
                                         contentDescription = stringResource(R.string.git_release_tag_label),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -255,7 +255,7 @@ fun GitHubReleaseScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
                                             ) {
                                                 if (tag in cloudTagSet) {
-                                                    Icon(
+                                                    AppIcon(
                                                         FeatherIcons.Cloud,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(16.dp),
@@ -332,7 +332,7 @@ fun GitHubReleaseScreen(
                             onClick = { pickFilesLauncher.launch("*/*") },
                             enabled = !state.publishing && !state.importingPicked
                         ) {
-                            Icon(FeatherIcons.UploadCloud, contentDescription = null, modifier = Modifier.size(16.dp))
+                            AppIcon(FeatherIcons.UploadCloud, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(Spacing.xs))
                             Text(stringResource(R.string.git_release_pick_files))
                         }
@@ -634,7 +634,7 @@ private fun ReleaseFileRow(
             )
         }
         IconButton(onClick = onRename, enabled = enabled) {
-            Icon(
+            AppIcon(
                 FeatherIcons.Edit2,
                 contentDescription = stringResource(R.string.git_release_file_rename),
                 modifier = Modifier.size(16.dp),
@@ -643,7 +643,7 @@ private fun ReleaseFileRow(
         }
         if (item.picked) {
             IconButton(onClick = onRemove, enabled = enabled) {
-                Icon(
+                AppIcon(
                     FeatherIcons.X,
                     contentDescription = stringResource(R.string.git_release_remove),
                     modifier = Modifier.size(16.dp),

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,10 +58,24 @@ import compose.icons.feathericons.Package
 import compose.icons.feathericons.Star
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.aicode.core.ui.AppIcon
 
 @Composable
 internal fun pluginVersionText(version: String?): String =
     version?.let { "v$it" } ?: stringResource(R.string.plugins_store_version_latest)
+
+/** 已安装且商店有新版本时的版本变化提示；无更新时返回 null。 */
+@Composable
+internal fun PluginStoreItem.updateVersionTransition(): String? =
+    if (updateAvailable && installedVersion != null) {
+        stringResource(
+            R.string.plugins_update_version_transition,
+            installedVersion.orEmpty(),
+            plugin.version.orEmpty()
+        )
+    } else {
+        null
+    }
 
 @Composable
 internal fun StorePluginLogo(
@@ -97,7 +112,7 @@ internal fun StorePluginLogo(
             modifier = Modifier.fillMaxSize().clip(shape)
         )
     } else {
-        Icon(
+        AppIcon(
             imageVector = FeatherIcons.Package,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -110,12 +125,13 @@ internal fun StorePluginLogo(
 @Composable
 internal fun StorePluginRow(
     item: PluginStoreItem,
-    rankSlot: PluginStoreRankSlot?,
+    rankEntry: PluginStoreTrendingEntry?,
     languageTag: String,
     viewModel: PluginStoreViewModel,
     refreshVersion: Long,
     onClick: () -> Unit
 ) {
+    val versionTransition = item.updateVersionTransition()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -144,36 +160,22 @@ internal fun StorePluginRow(
         Spacer(modifier = Modifier.width(Spacing.md))
 
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = item.plugin.name.resolve(languageTag),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                when (rankSlot) {
-                    PluginStoreRankSlot.TREND -> McpPill(
-                        text = stringResource(R.string.plugins_store_badge_trend),
-                        textColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.padding(start = Spacing.xs)
-                    )
-                    PluginStoreRankSlot.RECOMMENDATION -> McpPill(
-                        text = stringResource(R.string.plugins_store_badge_recommendation),
-                        textColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.padding(start = Spacing.xs)
-                    )
-                    null -> Unit
-                }
-            }
+            Text(
+                text = item.plugin.name.resolve(languageTag),
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(modifier = Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                rankEntry?.let { entry ->
+                    TrendRankMedal(entry = entry)
+                    Spacer(modifier = Modifier.width(Spacing.xs))
+                }
                 McpPill(
                     text = item.plugin.author,
                     textColor = if (item.official) MaterialTheme.colorScheme.onPrimaryContainer
@@ -184,9 +186,11 @@ internal fun StorePluginRow(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "· ${pluginVersionText(item.plugin.version)}",
+                    text = if (versionTransition != null) "· $versionTransition"
+                    else "· ${pluginVersionText(item.plugin.version)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (versionTransition != null) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -204,11 +208,46 @@ internal fun StorePluginRow(
 
         Spacer(modifier = Modifier.width(Spacing.sm))
 
-        Icon(
+        AppIcon(
             imageVector = FeatherIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.semanticColors.subtleText,
             modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+/** 热榜名次勋章：统一 `#名次` 编号；前 10 名按趋势位 / 推荐位着色，其余用中性色。 */
+@Composable
+private fun TrendRankMedal(entry: PluginStoreTrendingEntry, modifier: Modifier = Modifier) {
+    val container: Color
+    val content: Color
+    when (entry.slot) {
+        PluginStoreRankSlot.RECOMMENDATION -> {
+            container = MaterialTheme.colorScheme.tertiaryContainer
+            content = MaterialTheme.colorScheme.onTertiaryContainer
+        }
+        PluginStoreRankSlot.TREND -> {
+            container = MaterialTheme.colorScheme.primaryContainer
+            content = MaterialTheme.colorScheme.onPrimaryContainer
+        }
+        null -> {
+            container = MaterialTheme.semanticColors.capsuleSurface
+            content = MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    }
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 24.dp)
+            .background(container, RoundedCornerShape(Radius.pill))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "#${entry.rank}",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = content,
+            maxLines = 1
         )
     }
 }
@@ -269,7 +308,7 @@ private fun RowScope.StoreMetricCell(
                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.5.dp)
             }
         } else {
-            Icon(
+            AppIcon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -441,7 +480,8 @@ internal fun StoreHeaderCard(
                         color = MaterialTheme.semanticColors.subtleBorder
                     )
                     StoreHeaderMeta(
-                        value = pluginVersionText(item.plugin.version),
+                        value = item.updateVersionTransition()
+                            ?: pluginVersionText(item.plugin.version),
                         label = stringResource(R.string.plugins_store_version_label),
                         modifier = Modifier.weight(1f)
                     )

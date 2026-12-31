@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import com.aicode.core.util.LogLevel
 import com.aicode.feature.settings.presentation.LogFileItem
 import com.aicode.feature.settings.presentation.LogLevelFilter
 import com.aicode.feature.settings.presentation.LogSearchMode
+import com.aicode.feature.settings.presentation.LogSourceFilter
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.ChevronDown
@@ -56,6 +56,7 @@ import compose.icons.feathericons.Sliders
 import compose.icons.feathericons.X
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.aicode.core.ui.AppIcon
 
 /** 当前文件下拉胶囊：展示文件名与体积。 */
 @Composable
@@ -78,7 +79,7 @@ internal fun LogFilePickerPill(
                 .padding(horizontal = Spacing.md, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
+            AppIcon(
                 FeatherIcons.FileText,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
@@ -102,7 +103,7 @@ internal fun LogFilePickerPill(
                 )
             }
             Spacer(Modifier.width(4.dp))
-            Icon(
+            AppIcon(
                 FeatherIcons.ChevronDown,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -173,7 +174,7 @@ internal fun SearchModeTogglePill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
+            AppIcon(
                 imageVector = if (isFind) FeatherIcons.Search else FeatherIcons.Sliders,
                 contentDescription = null,
                 tint = accent,
@@ -192,13 +193,13 @@ internal fun SearchModeTogglePill(
     }
 }
 
-/** 应用日志筛选胶囊行：等级快捷过滤 + 动态 MCP / Tag 过滤徽章。 */
+/** 应用日志筛选胶囊行：等级快捷过滤 + 动态来源（MCP / 插件）/ Tag 过滤徽章。 */
 @Composable
 internal fun AppFilterChipsRow(
     levelFilter: LogLevelFilter,
     onSelectLevelFilter: (LogLevelFilter) -> Unit,
-    mcpServerName: String?,
-    onClearMcpFilter: () -> Unit,
+    sourceFilter: LogSourceFilter?,
+    onClearSourceFilter: () -> Unit,
     tagFilter: String?,
     onClearTagFilter: () -> Unit,
     modifier: Modifier = Modifier
@@ -232,10 +233,10 @@ internal fun AppFilterChipsRow(
             accentColor = LogLevelColors.Info,
             onClick = { onSelectLevelFilter(LogLevelFilter.INFO_PLUS) }
         )
-        if (!mcpServerName.isNullOrBlank()) {
+        if (sourceFilter != null) {
             RemovableFilterChip(
-                label = stringResource(R.string.log_mcp_prefix, mcpServerName),
-                onClear = onClearMcpFilter
+                label = sourceFilter.label(),
+                onClear = onClearSourceFilter
             )
         }
         if (!tagFilter.isNullOrBlank()) {
@@ -245,6 +246,12 @@ internal fun AppFilterChipsRow(
             )
         }
     }
+}
+
+@Composable
+private fun LogSourceFilter.label(): String = when (this) {
+    is LogSourceFilter.Mcp -> stringResource(R.string.log_mcp_prefix, serverName)
+    is LogSourceFilter.Plugin -> stringResource(R.string.log_plugin_prefix, pluginId)
 }
 
 /** AI 请求日志筛选胶囊行：全部 / 仅失败。 */
@@ -324,7 +331,7 @@ internal fun RemovableFilterChip(
                 maxLines = 1
             )
             Spacer(Modifier.width(2.dp))
-            Icon(
+            AppIcon(
                 FeatherIcons.X,
                 contentDescription = stringResource(R.string.log_clear_filter),
                 tint = MaterialTheme.colorScheme.primary,
@@ -376,7 +383,7 @@ internal fun CompactCopyButton(text: String, enabled: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
+            AppIcon(
                 imageVector = if (copied) FeatherIcons.Check else FeatherIcons.Copy,
                 contentDescription = stringResource(if (copied) R.string.log_copied else R.string.log_copy),
                 tint = when {

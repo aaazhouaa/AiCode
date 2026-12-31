@@ -52,6 +52,7 @@ import com.aicode.feature.terminal.presentation.component.TerminalSettingsSheet
 import com.aicode.feature.settings.presentation.McpAuthUiState
 import com.aicode.feature.settings.presentation.McpImportUiState
 import com.aicode.feature.settings.presentation.SettingsLogViewer
+import com.aicode.feature.settings.presentation.LogSourceFilter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -76,6 +77,7 @@ internal data class SettingsDialogsState(
     val promptsAnnouncementText: String,
     val skillFileLauncher: ActivityResultLauncher<Array<String>>,
     val skillZipLauncher: ActivityResultLauncher<Array<String>>,
+    val pluginZipLauncher: ActivityResultLauncher<Array<String>>,
     val logLevel: LogLevel,
     val selectedPlugin: InstalledPlugin?,
     val pluginLanguageTag: String
@@ -137,7 +139,7 @@ internal fun SettingsRootDialogs(state: SettingsDialogsState, ui: SettingsUiStat
                         {
                             showMcpDialog = false
                             logReturnSection = SettingsSection.Mcp
-                            logViewer.refreshLogs(filterServerName = existing.server.name)
+                            logViewer.refreshLogs(sourceFilter = LogSourceFilter.Mcp(existing.server.name))
                             section = SettingsSection.Log
                         }
                     },
@@ -436,6 +438,16 @@ internal fun SettingsRootDialogs(state: SettingsDialogsState, ui: SettingsUiStat
 
             if (showPluginSettingsSheet && section == SettingsSection.Plugins) {
                 pluginController.SettingsSheet(onDismiss = { showPluginSettingsSheet = false })
+            }
+
+            if (showPluginAddSheet && section == SettingsSection.Plugins) {
+                pluginController.AddSheet(
+                    onImportFile = {
+                        showPluginAddSheet = false
+                        pluginZipLauncher.launch(PluginPackageMimeTypes)
+                    },
+                    onDismiss = { showPluginAddSheet = false }
+                )
             }
 
             subAgentToDelete?.let { target ->

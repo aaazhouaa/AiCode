@@ -26,6 +26,8 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -95,16 +97,34 @@ internal const val PLUGIN_LOGO_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
 internal const val PLUGIN_INDEX_CACHE_TTL_MS = 60L * 60 * 1000
 internal const val PLUGIN_REPO_STATS_CACHE_TTL_MS = 60L * 60 * 1000
 
+private val GITHUB_OWNER = Regex("[A-Za-z0-9-]+")
+private val GITHUB_REPOSITORY = Regex("[A-Za-z0-9_.-]+")
+
 internal fun isPluginIndexCacheFresh(lastFetchedAt: Long, now: Long): Boolean =
-    lastFetchedAt > 0L && now - lastFetchedAt < PLUGIN_INDEX_CACHE_TTL_MS
+    lastFetchedAt > 0L && now >= lastFetchedAt && now - lastFetchedAt < PLUGIN_INDEX_CACHE_TTL_MS
 
 internal fun isPluginLogoCacheFresh(lastModified: Long, now: Long): Boolean =
-    now - lastModified < PLUGIN_LOGO_CACHE_TTL_MS
+    lastModified > 0L && now >= lastModified && now - lastModified < PLUGIN_LOGO_CACHE_TTL_MS
 
 internal fun isPluginRepoStatsCacheFresh(fetchedAt: Long, now: Long): Boolean =
-    fetchedAt > 0L && now - fetchedAt < PLUGIN_REPO_STATS_CACHE_TTL_MS
+    fetchedAt > 0L && now >= fetchedAt && now - fetchedAt < PLUGIN_REPO_STATS_CACHE_TTL_MS
+
+/** 解析 `https://github.com/owner/repo` 形式的仓库地址；其余返回 null。 */
+internal fun parseGitHubRepository(repository: String): Pair<String, String>? {
+    val uri = runCatching { URI(repository) }.getOrNull() ?: return null
+    if (!uri.scheme.equals("https", ignoreCase = true) || !uri.host.equals("github.com", ignoreCase = true) ||
+        uri.userInfo != null || (uri.port != -1 && uri.port != 443) || uri.rawQuery != null || uri.rawFragment != null
+    ) return null
+    val segments = uri.path.orEmpty().trim('/').split('/')
+    if (segments.size != 2 || segments.any { it.isBlank() }) return null
+    val owner = segments[0]
+    val repo = segments[1].removeSuffix(".git")
+    if (!GITHUB_OWNER.matches(owner) || !GITHUB_REPOSITORY.matches(repo) || repo == "." || repo == "..") return null
+    return owner.lowercase() to repo.lowercase()
+}
 
 data class PluginReleaseAsset(
+    val pluginId: String,
     val version: String,
     val name: String,
     val url: String,
@@ -249,7 +269,7 @@ class PluginIndexClient @Inject constructor(
      */
     suspend fun fetchRepoStats(plugin: PluginIndexPlugin, forceRefresh: Boolean = false): PluginRepoStats? =
         withContext(Dispatchers.IO) {
-            val repo = parseGitHubRepo(plugin.repository) ?: return@withContext null
+            val repo = parseGitHubRepository(plugin.repository) ?: return@withContext null
             val file = repoStatsCacheFile(plugin)
             val lock = repoStatsLocks.computeIfAbsent(file.name) { Mutex() }
             lock.withLock {
@@ -293,7 +313,7 @@ class PluginIndexClient @Inject constructor(
      * version 为空时取 latest Release 中 `{id}_*.zip` 的最高版本；有 version 时精确查找 `{id}_{version}.zip`。
      */
     suspend fun resolveRelease(plugin: PluginIndexPlugin): PluginReleaseAsset = withContext(Dispatchers.IO) {
-        val (owner, repo) = parseGitHubRepo(plugin.repository)
+        val (owner, repo) = parseGitHubRepository(plugin.repository)
             ?: throw NoMatchingReleaseException("不是 GitHub 仓库: ${plugin.repository}")
         val expectedName = plugin.version?.let { assetName(plugin.id, it) }
         val releases = if (plugin.version == null) {
@@ -317,6 +337,7 @@ class PluginIndexClient @Inject constructor(
         val asset = matched.second
         val version = expectedName?.let { plugin.version!! } ?: assetVersion(plugin.id, asset.name)!!
         PluginReleaseAsset(
+            pluginId = plugin.id,
             version = version,
             name = asset.name,
             url = asset.browserDownloadUrl,
@@ -324,38 +345,61 @@ class PluginIndexClient @Inject constructor(
         )
     }
 
+    /**
+     * 列出仓库 Release 里全部可安装的插件包，按插件 ID 各保留版本最高的一项，正式版优先于预发布版。
+     * 仓库里没有插件包时返回空列表。
+     */
+    suspend fun resolveRepositoryReleases(repository: String): List<PluginReleaseAsset> = withContext(Dispatchers.IO) {
+        val (owner, repo) = parseGitHubRepository(repository)
+            ?: throw NoMatchingReleaseException("不是 GitHub 仓库: $repository")
+        pickRepositoryPluginAssets(fetchAllReleases(owner, repo))
+    }
+
     suspend fun download(
         asset: PluginReleaseAsset,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
-    ): DownloadedPluginPackage = withContext(Dispatchers.IO) {
-        if (asset.size <= 0 || asset.size > MAX_ARCHIVE_BYTES) {
-            throw PluginIndexException("资产大小非法: ${asset.size}")
+    ): DownloadedPluginPackage {
+        var downloadedFile: File? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                if (asset.size <= 0 || asset.size > MAX_ARCHIVE_BYTES) {
+                    throw PluginIndexException("资产大小非法: ${asset.size}")
+                }
+                val acceleratedUrl = accelerated(asset.url)
+                val bytes = try {
+                    getBytes(
+                        acceleratedUrl,
+                        asset.size,
+                        noCache = true,
+                        expectedSize = asset.size,
+                        onProgress = onProgress,
+                        client = downloadHttp
+                    )
+                } catch (e: IOException) {
+                    // 镜像失败且地址确实被改写过：回退直连重试一次，仍失败就把直连的错误抛出去
+                    if (acceleratedUrl == asset.url) throw e
+                    getBytes(
+                        asset.url,
+                        asset.size,
+                        noCache = true,
+                        expectedSize = asset.size,
+                        onProgress = onProgress,
+                        client = downloadHttp
+                    )
+                }
+                val file = File.createTempFile("plugin-${sha256(bytes).take(16)}-", ".zip", context.cacheDir)
+                downloadedFile = file
+                FileOutputStream(file).use { output ->
+                    output.write(bytes)
+                    output.fd.sync()
+                }
+                currentCoroutineContext().ensureActive()
+                DownloadedPluginPackage(file, asset)
+            }
+        } catch (e: Exception) {
+            downloadedFile?.delete()
+            throw e
         }
-        val acceleratedUrl = accelerated(asset.url)
-        val bytes = try {
-            getBytes(
-                acceleratedUrl,
-                asset.size,
-                noCache = true,
-                expectedSize = asset.size,
-                onProgress = onProgress,
-                client = downloadHttp
-            )
-        } catch (e: IOException) {
-            // 镜像失败且地址确实被改写过：回退直连重试一次，仍失败就把直连的错误抛出去
-            if (acceleratedUrl == asset.url) throw e
-            getBytes(
-                asset.url,
-                asset.size,
-                noCache = true,
-                expectedSize = asset.size,
-                onProgress = onProgress,
-                client = downloadHttp
-            )
-        }
-        val file = File(context.cacheDir, "plugin-${sha256(bytes).take(16)}.zip")
-        file.writeBytes(bytes)
-        DownloadedPluginPackage(file, asset)
     }
 
     /** 偏好设置里配置了 GitHub 加速镜像时给 GitHub 地址套上镜像；其他主机的索引仓库保持原地址。 */
@@ -394,14 +438,6 @@ class PluginIndexClient @Inject constructor(
     private fun readRepoStatsCache(file: File): RepoStatsCache? {
         if (!file.isFile) return null
         return runCatching { PluginIndexJson.decodeFromString<RepoStatsCache>(file.readText()) }.getOrNull()
-    }
-
-    private fun parseGitHubRepo(repository: String): Pair<String, String>? {
-        val uri = runCatching { URI(repository) }.getOrNull() ?: return null
-        if (uri.scheme != "https" || uri.host != "github.com") return null
-        val segments = uri.path.trim('/').split('/')
-        if (segments.size != 2 || segments.any { it.isBlank() }) return null
-        return segments[0] to segments[1].removeSuffix(".git")
     }
 
     /** 经 [GitHubApi] 直连 api.github.com（可选 token、限流感知），解析失败按「没有匹配的 Release」处理。 */
@@ -741,8 +777,6 @@ class PluginIndexClient @Inject constructor(
     internal companion object {
         const val GITHUB_API = "https://api.github.com"
         private const val RAW_GITHUB_HOST = "raw.githubusercontent.com"
-        private val GITHUB_OWNER = Regex("[A-Za-z0-9-]+")
-        private val GITHUB_REPOSITORY = Regex("[A-Za-z0-9_.-]+")
         private val GITHUB_REPOSITORY_KEY = Regex("[a-z0-9_.-]+/[a-z0-9_.-]+")
         const val TAG = "PluginIndexClient"
         const val MAX_INDEX_BYTES = 2L * 1024 * 1024
@@ -766,6 +800,55 @@ class PluginIndexClient @Inject constructor(
         const val MAX_RELEASE_PAGES = 3
         const val MAX_CHANGELOG_RELEASES = 10
         const val MAX_CHANGELOG_BODY_CHARS = 8_000
+
+        /** 判断资产名是否是某个插件的安装包（`{id}_{version}.zip`），返回插件 ID 与版本。 */
+        internal fun repositoryPluginAsset(name: String): Pair<String, SemVer>? {
+            if (!name.endsWith(".zip")) return null
+            val stem = name.removeSuffix(".zip")
+            val separator = stem.lastIndexOf('_')
+            if (separator <= 0) return null
+            val id = stem.substring(0, separator)
+            if (!PluginManifestParser.isValidPluginId(id)) return null
+            return SemVer.parse(stem.substring(separator + 1))?.let { id to it }
+        }
+
+        /** 每个插件 ID 只保留版本最高的一项；全部是预发布版时才取预发布版。 */
+        internal fun pickRepositoryPluginAssets(releases: List<GitHubRelease>): List<PluginReleaseAsset> {
+            data class Candidate(
+                val pluginId: String,
+                val asset: GitHubAsset,
+                val version: SemVer,
+                val prerelease: Boolean
+            )
+
+            return releases.asSequence()
+                .filterNot { it.draft }
+                .flatMap { release ->
+                    release.assets.asSequence().mapNotNull { asset ->
+                        repositoryPluginAsset(asset.name)?.let { (pluginId, version) ->
+                            Candidate(
+                                pluginId = pluginId,
+                                asset = asset,
+                                version = version,
+                                prerelease = release.prerelease || version.preRelease.isNotEmpty()
+                            )
+                        }
+                    }
+                }
+                .groupBy { it.pluginId }
+                .map { (id, entries) ->
+                    val stable = entries.filterNot { it.prerelease }
+                    val selected = (stable.ifEmpty { entries }).maxByOrNull { it.version }!!
+                    PluginReleaseAsset(
+                        pluginId = id,
+                        version = selected.version.toString(),
+                        name = selected.asset.name,
+                        url = selected.asset.browserDownloadUrl,
+                        size = selected.asset.size
+                    )
+                }
+                .sortedBy { it.pluginId }
+        }
 
         /** 判断资产名是否属于该插件的某个版本；格式固定为 `{id}_{version}.zip`。 */
         internal fun pluginAssetVersion(id: String, name: String): String? {

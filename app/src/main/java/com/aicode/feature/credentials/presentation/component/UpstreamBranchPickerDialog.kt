@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aicode.core.ui.AppIcon
 import com.aicode.R
 import com.aicode.core.theme.Spacing
 import compose.icons.FeatherIcons
@@ -66,7 +66,7 @@ internal fun UpstreamBranchPickerDialog(
                                 modifier = Modifier.weight(1f)
                             )
                             if (name == currentUpstream) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.Check,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,

@@ -3,12 +3,14 @@ import type {
   AgentHttpBeforePayload,
   AicodeErrorCode,
   AppInfo,
+  ChatDraftResult,
   ChatMessageDisplayHookPayload,
   ChatMessageDisplayHookResult,
   ChatMessageDisplayReplacement,
   ExecutionBackendExecParams,
   ExecutionBackendFsOp,
   ExecutionBackendFsParams,
+  ExecutionChannel,
   JsonValue,
   ExecutionBackendTerminalParams,
   ExternalSessionMessage,
@@ -39,12 +41,19 @@ type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type Assert<T extends true> = T;
 
+export type ChatGetDraftResultShape = Assert<Equal<
+  HostResultOf<'host.chat.getDraft'>,
+  { sessionId: string; text: string }
+>>;
 export type ThemeManifestNoRuntime = Assert<Equal<ThemePluginManifest['runtime'], undefined>>;
 export type ThemeManifestContribution = Assert<Equal<keyof ThemePluginManifest['contributes'], 'themes'>>;
 export type ThemeTerminalAnsiLength = Assert<Equal<ThemePackTerminal['ansi']['length'], 16>>;
 export const iconTheme = {
   schemaVersion: 1,
   name: '纸庭',
+  glyphs: { search: { lightColor: '#44352D' }, '*': { lightColor: '#44352D' } },
+  providerIcons: [{ keywords: ['kimi', 'moonshot'], file: 'icons/kimi.png' }],
+  fileIcons: [{ extensions: ['kt', 'kts'], file: 'icons/file-kotlin.png' }, { directory: true, file: 'icons/folder.png' }],
   iconColors: { light: { selected: '#9A5038' } }
 } satisfies ThemePackSpec;
 
@@ -166,9 +175,14 @@ export type TerminalListResultType = Assert<
 >;
 
 /** 入参保留了宿主必需的字段与可选字段。 */
-export type StatParams = Assert<Equal<HostParamsOf<'host.fs.stat'>, { path: string }>>;
+export type StatParams = Assert<
+  Equal<HostParamsOf<'host.fs.stat'>, { path: string; channel?: ExecutionChannel }>
+>;
 export type CopyParams = Assert<
-  Equal<HostParamsOf<'host.fs.copy'>, { from: string; to: string; overwrite?: boolean }>
+  Equal<
+    HostParamsOf<'host.fs.copy'>,
+    { from: string; to: string; overwrite?: boolean; channel?: ExecutionChannel }
+  >
 >;
 export type NoParamsMethod = Assert<Equal<HostParamsOf<'host.app.info'>, Record<string, never>>>;
 
@@ -387,7 +401,11 @@ async function implicitInference(): Promise<void> {
   const sessLoadingOk: OkResult = await sessions.setLoading('src-1', true);
   const sessErrorOk: OkResult = await sessions.setError('src-1', null);
   const sessThinkingOk: OkResult = await sessions.setThinking('src-1', 'ext-1', true, 'thinking');
+  const draft: ChatDraftResult = await hostCall('host.chat.getDraft', { sessionId: 'session-1' });
+  const currentDraft: ChatDraftResult = await hostCall('host.chat.getDraft', {});
 
+  void draft;
+  void currentDraft;
   void read;
   void info;
   void foreground;

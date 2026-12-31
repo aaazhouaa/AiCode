@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -162,11 +161,12 @@ fun FloatingTabBar(
 
     // 果冻拉伸：在位移时根据 offsetFraction 产生平滑微拉伸
     val stretchScaleX = 1f + 0.14f * (1f - abs(fraction - 0.5f) * 2f)
+    val navBottom = rememberNavigationBarBottomInset()
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .height(68.dp + navBottom)
             .background(
                 Brush.verticalGradient(
                     listOf(maskColor.copy(alpha = 0f), maskColor.copy(alpha = 0.98f))
@@ -176,7 +176,7 @@ fun FloatingTabBar(
     ) {
         Box(
             modifier = Modifier
-                .padding(bottom = 6.dp)
+                .padding(bottom = 6.dp + navBottom)
                 .graphicsLayer { alpha = contentAlpha }
                 .shadow(
                     elevation = 8.dp,
@@ -330,7 +330,7 @@ fun FloatingTabBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
+                        AppIcon(
                             imageVector = item.icon,
                             contentDescription = null,
                             modifier = Modifier
@@ -438,6 +438,7 @@ fun FloatingTabBar(
         label = "indicator-x"
     )
 
+    val navBottom = rememberNavigationBarBottomInset()
     val stretchScale = remember { Animatable(1f) }
     LaunchedEffect(selected) {
         stretchScale.snapTo(1.10f)
@@ -450,7 +451,7 @@ fun FloatingTabBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .height(68.dp + navBottom)
             .background(
                 Brush.verticalGradient(
                     listOf(maskColor.copy(alpha = 0f), maskColor.copy(alpha = 0.98f))
@@ -460,7 +461,7 @@ fun FloatingTabBar(
     ) {
         Box(
             modifier = Modifier
-                .padding(bottom = 6.dp)
+                .padding(bottom = 6.dp + navBottom)
                 .graphicsLayer { alpha = contentAlpha }
                 .shadow(
                     elevation = 8.dp,
@@ -588,7 +589,7 @@ fun FloatingTabBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
+                        AppIcon(
                             imageVector = item.icon,
                             contentDescription = null,
                             modifier = Modifier

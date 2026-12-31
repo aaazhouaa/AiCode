@@ -1,4 +1,9 @@
 package com.aicode.feature.agent.domain.provider.model
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
 /**
  * 传递给面板脚本的实时上下文环境变量。
  */
@@ -12,6 +17,16 @@ data class DashboardContext(
     val lastCachedTokens: Int = 0,
     val totalInputTokens: Int = 0,
     val totalOutputTokens: Int = 0,
+    /** 会话内全部模型调用的缓存读取总量、调用次数、成功调用耗时之和、平均首 token 毫秒与输出速度。 */
+    val totalCachedTokens: Long = 0,
+    val callCount: Int = 0,
+    val modelDurationMillis: Long = 0,
+    val avgTtfbMillis: Double = 0.0,
+    val outputTokensPerSecond: Double = 0.0,
+    /** 当前上下文已用 / 上限（实测或估算），取不到时均为 0；[userTurnCount] 为会话内用户消息数。 */
+    val contextUsedTokens: Int = 0,
+    val contextLimitTokens: Int = 0,
+    val userTurnCount: Int = 0,
     val modelContextTokens: Int = 0,
     val modelMaxInputTokens: Int = 0,
     val modelMaxOutputTokens: Int = 0,
@@ -26,7 +41,42 @@ data class DashboardContext(
     val sessionMode: String = "",
     val reasoningEffort: String = "",
     val refreshReason: String = ""
-)
+) {
+    /** 面板与工具栏入口 handler 收到的 `context`：键名与脚本环境变量同构，改为 camelCase。 */
+    fun toPluginArgs(): JsonObject = buildJsonObject {
+        put("model", model)
+        put("workspacePath", workspacePath)
+        put("workspaceName", workspaceName)
+        put("sessionId", sessionId)
+        put("lastInputTokens", lastInputTokens)
+        put("lastOutputTokens", lastOutputTokens)
+        put("lastCachedTokens", lastCachedTokens)
+        put("totalInputTokens", totalInputTokens)
+        put("totalOutputTokens", totalOutputTokens)
+        put("totalCachedTokens", totalCachedTokens)
+        put("callCount", callCount)
+        put("modelDurationMillis", modelDurationMillis)
+        put("avgTtfbMillis", avgTtfbMillis)
+        put("outputTokensPerSecond", outputTokensPerSecond)
+        put("contextUsedTokens", contextUsedTokens)
+        put("contextLimitTokens", contextLimitTokens)
+        put("userTurnCount", userTurnCount)
+        put("modelContextTokens", modelContextTokens)
+        put("modelMaxInputTokens", modelMaxInputTokens)
+        put("modelMaxOutputTokens", modelMaxOutputTokens)
+        put("modelInputCostUsdPerM", modelInputCostUsdPerM)
+        put("modelOutputCostUsdPerM", modelOutputCostUsdPerM)
+        put("modelCacheReadCostUsdPerM", modelCacheReadCostUsdPerM)
+        put("modelSupportsTools", modelSupportsTools)
+        put("modelSupportsVision", modelSupportsVision)
+        put("modelSupportsReasoning", modelSupportsReasoning)
+        put("messageCount", messageCount)
+        put("agentState", agentState)
+        put("sessionMode", sessionMode)
+        put("reasoningEffort", reasoningEffort)
+        put("refreshReason", refreshReason)
+    }
+}
 
 /**
  * Adaptive Card 根对象。
@@ -34,6 +84,8 @@ data class DashboardContext(
 data class AdaptiveCardRoot(
     val version: String = "1.5",
     val compact: AdaptiveCardElement? = null,
+    /** 展开态 body 顶层元素的纵向间距（dp）；缺省 8。 */
+    val gapDp: Int? = null,
     val body: List<AdaptiveCardElement> = emptyList()
 )
 
@@ -229,7 +281,8 @@ data class ColumnSetElement(
     val margin: CardPadding? = null,
     val minHeightDp: Int? = null,
     val maxHeightDp: Int? = null,
-    val horizontalAlignment: String? = null
+    val horizontalAlignment: String? = null,
+    val verticalContentAlignment: String? = null
 ) : AdaptiveCardElement
 
 /**
@@ -265,6 +318,9 @@ data class ContainerElement(
     val minWidthDp: Int? = null,
     val maxWidthDp: Int? = null,
     val cornerRadiusDp: Int? = null,
+    /** 是否绘制边框；[borderColorHex] 非空时覆盖样式默认的边框色。 */
+    val border: Boolean = true,
+    val borderColorHex: String? = null,
     val items: List<AdaptiveCardElement> = emptyList()
 ) : AdaptiveCardElement
 
@@ -295,6 +351,8 @@ data class TextBlockElement(
     val color: CardColor = CardColor.Default,
     val isSubtle: Boolean = false,
     val maxLines: Int? = null,
+    /** 删除线。 */
+    val strike: Boolean = false,
     val verticalAlignment: String? = null,
     val horizontalAlignment: String? = null,
     val padding: CardPadding? = null,
@@ -336,7 +394,10 @@ data class MetricElement(
 data class BadgeElement(
     val text: String,
     val style: ContainerStyle = ContainerStyle.DEFAULT,
-    val icon: String? = null
+    val icon: String? = null,
+    /** 文字与图标字号（sp）；缺省 11。 */
+    val fontSizeSp: Float? = null,
+    val border: Boolean = true
 ) : AdaptiveCardElement
 
 /**
@@ -351,7 +412,11 @@ data class StatusDotElement(
  * 键值对明细列表。
  */
 data class FactSetElement(
-    val facts: List<FactItem> = emptyList()
+    val facts: List<FactItem> = emptyList(),
+    /** 标题与数值的字号（sp）；缺省 12。 */
+    val fontSizeSp: Float? = null,
+    /** 行与行之间的间距（dp）；缺省 4。 */
+    val gapDp: Int? = null
 ) : AdaptiveCardElement
 
 /**
@@ -396,14 +461,17 @@ data class ScrollRowElement(
 ) : AdaptiveCardElement
 
 /**
- * 图标元素。icon 使用内置图标名称映射。
+ * 图标元素。icon 使用内置 Feather 图标名（不区分大小写与连字符）；[path] 为 SVG path 时按矢量自绘并可着色。
  */
 data class ImageElement(
     val icon: String? = null,
     val sizeDp: Int = 16,
     val color: CardColor = CardColor.Default,
     val padding: CardPadding? = null,
-    val margin: CardPadding? = null
+    val margin: CardPadding? = null,
+    val path: String? = null,
+    val viewBoxWidth: Float = 24f,
+    val viewBoxHeight: Float = 24f
 ) : AdaptiveCardElement
 
 /**
@@ -437,6 +505,8 @@ data class TabSetElement(
  */
 data class ActionButtonElement(
     val title: String,
+    /** `action=submit` 时的回调键，缺省用 [title]；宿主把它连同表单值交给面板提供方。 */
+    val id: String? = null,
     val actionType: String = "openUrl",
     val url: String? = null,
     val value: String? = null,
@@ -462,6 +532,12 @@ sealed interface AdaptiveCardAction {
     data class CopyToClipboard(
         override val title: String,
         val value: String
+    ) : AdaptiveCardAction
+
+    /** 把卡片内表单值交给面板提供方并等待新卡片；仅支持回调的面板会响应。 */
+    data class Submit(
+        override val title: String,
+        val actionId: String
     ) : AdaptiveCardAction
 }
 

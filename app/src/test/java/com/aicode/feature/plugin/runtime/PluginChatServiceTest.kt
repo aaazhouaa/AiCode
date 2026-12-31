@@ -11,6 +11,10 @@ import com.aicode.feature.agent.domain.repository.MessageRepository
 import com.aicode.feature.agent.domain.session.AgentChatRequest
 import com.aicode.feature.agent.domain.session.AgentChatRequestBus
 import com.aicode.feature.agent.domain.session.AgentRunStateStore
+import com.aicode.feature.agent.domain.session.ChatDraftPort
+import com.aicode.feature.agent.domain.session.ChatQueuePort
+import com.aicode.feature.agent.domain.session.MessagePersistenceUseCase
+import com.aicode.feature.agent.domain.session.SessionSelectionStore
 import com.aicode.feature.agent.domain.session.SessionUseCase
 import com.aicode.feature.agent.domain.tool.PendingToolPermission
 import com.aicode.feature.agent.domain.tool.ToolPermissionManager
@@ -21,6 +25,9 @@ import com.aicode.feature.plugin.domain.PluginHostException
 import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.agent.data.repository.DefaultModelSettingsRepository
 import com.aicode.feature.agent.data.repository.ModelReasoningEffortRepository
+import com.aicode.feature.agent.domain.preferences.AgentRuntimeSettings
+import com.aicode.core.workspace.FileAccessProvider
+import com.aicode.feature.execution.domain.PathHomeResolver
 import com.aicode.feature.workspace.domain.repository.WorkspaceRepository
 import com.aicode.core.workspace.model.Workspace
 import com.aicode.core.workspace.model.WorkspaceRef
@@ -86,6 +93,8 @@ class PluginChatServiceTest {
         askUserQuestionManager: AskUserQuestionManager = mockk(relaxed = true),
         planApprovalManager: PlanApprovalManager = mockk(relaxed = true),
         pluginObservations: PluginObservationEvents = mockk(relaxed = true),
+        chatDraftPort: ChatDraftPort = mockk(relaxed = true),
+        sessionSelectionStore: SessionSelectionStore = mockk(relaxed = true),
         workspace: String? = workspacePath
     ): PluginChatService {
         val pluginManager = mockk<PluginManager>(relaxed = true)
@@ -102,6 +111,12 @@ class PluginChatServiceTest {
 
         val reasoning = mockk<ModelReasoningEffortRepository>(relaxed = true)
         every { reasoning.get("provider", "model") } returns "high"
+        val messagePersistence = mockk<MessagePersistenceUseCase>(relaxed = true)
+        val queue = mockk<ChatQueuePort>(relaxed = true)
+        val fileAccess = mockk<FileAccessProvider>(relaxed = true)
+        val channelResolver = mockk<PluginExecutionChannelResolver>(relaxed = true)
+        val homeResolver = mockk<PathHomeResolver>(relaxed = true)
+        val runtimeSettings = mockk<AgentRuntimeSettings>(relaxed = true)
 
         val context = mockk<Context>(relaxed = true)
         every { context.getString(R.string.chat_default_session_title) } returns "New Chat"
@@ -114,6 +129,14 @@ class PluginChatServiceTest {
             sessionUseCase = sessionUseCase,
             chatSessionRepository = sessionRepository,
             messageRepository = messageRepository,
+            messagePersistenceUseCase = messagePersistence,
+            chatQueuePort = queue,
+            chatDraftPort = chatDraftPort,
+            sessionSelectionStore = sessionSelectionStore,
+            fileAccess = fileAccess,
+            executionChannelResolver = channelResolver,
+            homeResolver = homeResolver,
+            agentRuntimeSettings = runtimeSettings,
             defaultModelSettingsRepository = defaultModel,
             modelReasoningEffortRepository = reasoning,
             requestBus = bus,
@@ -187,16 +210,18 @@ class PluginChatServiceTest {
     }
 
     @Test
-    fun createSession_rejectsAutoMode() = runTest {
+    fun createSession_acceptsAutoMode() = runTest {
         val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        val ref = Workspace("project", workspacePath).ref
+        every {
+            sessionUseCase.newSession(ref, workspacePath, "provider", "model", "high")
+        } returns session()
         val service = service(sessionUseCase = sessionUseCase)
 
-        val error = runCatching {
-            service.createSession(pluginId, buildJsonObject { put("mode", "auto") })
-        }.exceptionOrNull()
+        val result = service.createSession(pluginId, buildJsonObject { put("mode", "auto") })
 
-        assertEquals("MODE_UNSUPPORTED", (error as PluginHostException).code)
-        coVerify(exactly = 0) { sessionUseCase.upsertSession(any()) }
+        assertEquals("auto", result.jsonObject["session"]!!.jsonObject["mode"]!!.jsonPrimitive.content)
+        coVerify(exactly = 1) { sessionUseCase.upsertSession(match { it.mode == AgentMode.AUTO }) }
     }
 
     @Test
@@ -231,6 +256,25 @@ class PluginChatServiceTest {
         assertEquals("session-1", request.sessionId)
         assertEquals("hello", request.text)
         assertEquals(workspacePath, request.workspacePath)
+        assertFalse(request.interject)
+    }
+
+    @Test
+    fun sendMessage_forwardsInterjectFlag() = runTest {
+        val bus = AgentChatRequestBus().apply { attach("test") }
+        val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        coEvery { sessionUseCase.getSessionById("session-1") } returns session()
+        val service = service(bus = bus, sessionUseCase = sessionUseCase)
+
+        service.sendMessage(pluginId, buildJsonObject {
+            put("sessionId", "session-1")
+            put("text", "hurry")
+            put("interject", true)
+        })
+
+        val request = bus.receive() as AgentChatRequest.Send
+        assertEquals("hurry", request.text)
+        assertTrue(request.interject)
     }
 
     @Test
@@ -248,6 +292,76 @@ class PluginChatServiceTest {
         }.exceptionOrNull()
 
         assertEquals("SESSION_FORBIDDEN", (error as PluginHostException).code)
+    }
+
+    @Test
+    fun getDraft_withExplicitSession_readsWithoutChatUi() = runTest {
+        val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        coEvery { sessionUseCase.getSessionById("session-1") } returns session()
+        val chatDraftPort = mockk<ChatDraftPort>()
+        every { chatDraftPort.getText("session-1") } returns "未发送的草稿"
+        // bus 未 attach：若 getDraft 走聊天页请求总线会抛 CHAT_UI_UNAVAILABLE
+        val service = service(sessionUseCase = sessionUseCase, chatDraftPort = chatDraftPort)
+
+        val result = service.getDraft(pluginId, buildJsonObject {
+            put("sessionId", "session-1")
+        }) as JsonObject
+
+        assertEquals("session-1", result["sessionId"]!!.jsonPrimitive.content)
+        assertEquals("未发送的草稿", result["text"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun getDraft_withoutSessionId_resolvesSavedCurrentSession() = runTest {
+        val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        coEvery { sessionUseCase.getSessionById("session-1") } returns session()
+        val sessionSelectionStore = mockk<SessionSelectionStore>()
+        coEvery { sessionSelectionStore.load() } returns ("session-1" to workspacePath)
+        val chatDraftPort = mockk<ChatDraftPort>()
+        every { chatDraftPort.getText("session-1") } returns ""
+        val service = service(
+            sessionUseCase = sessionUseCase,
+            chatDraftPort = chatDraftPort,
+            sessionSelectionStore = sessionSelectionStore
+        )
+
+        val result = service.getDraft(pluginId, buildJsonObject {}) as JsonObject
+
+        assertEquals("session-1", result["sessionId"]!!.jsonPrimitive.content)
+        assertEquals("", result["text"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun getDraft_withoutSessionId_rejectsSavedSessionFromAnotherWorkspace() = runTest {
+        val sessionSelectionStore = mockk<SessionSelectionStore>()
+        coEvery { sessionSelectionStore.load() } returns ("session-1" to "/other/project")
+        val chatDraftPort = mockk<ChatDraftPort>(relaxed = true)
+        val service = service(
+            chatDraftPort = chatDraftPort,
+            sessionSelectionStore = sessionSelectionStore
+        )
+
+        val error = runCatching {
+            service.getDraft(pluginId, buildJsonObject {})
+        }.exceptionOrNull()
+
+        assertEquals("SESSION_NOT_FOUND", (error as PluginHostException).code)
+        verify(exactly = 0) { chatDraftPort.getText(any()) }
+    }
+
+    @Test
+    fun getDraft_rejectsSessionFromAnotherWorkspace() = runTest {
+        val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        coEvery { sessionUseCase.getSessionById("session-1") } returns session(workspace = "/other/project")
+        val chatDraftPort = mockk<ChatDraftPort>(relaxed = true)
+        val service = service(sessionUseCase = sessionUseCase, chatDraftPort = chatDraftPort)
+
+        val error = runCatching {
+            service.getDraft(pluginId, buildJsonObject { put("sessionId", "session-1") })
+        }.exceptionOrNull()
+
+        assertEquals("SESSION_FORBIDDEN", (error as PluginHostException).code)
+        verify(exactly = 0) { chatDraftPort.getText(any()) }
     }
 
     @Test

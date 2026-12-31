@@ -32,7 +32,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Construction
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -104,6 +103,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.aicode.R
+import com.aicode.core.ui.AppIcon
 import com.aicode.feature.agent.domain.model.TodoItem
 
 internal const val TOOL_SECTION_LINE_LIMIT = 20
@@ -596,7 +596,7 @@ internal fun ToolStatusIcon(running: Boolean, isError: Boolean, toolName: String
         }
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
+        AppIcon(
             imageVector = toolIcon(toolName),
             contentDescription = statusLabel,
             tint = tint,
@@ -748,7 +748,7 @@ internal fun ToolCallGroupHeader(
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
+        AppIcon(
             imageVector = Icons.Outlined.Construction,
             contentDescription = null,
             tint = Brand.IconGray,

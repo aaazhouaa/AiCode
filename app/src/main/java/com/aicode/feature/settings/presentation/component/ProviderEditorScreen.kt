@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.animation.AnimatedVisibility
@@ -23,6 +24,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,6 +77,7 @@ import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.FloatingSelectionBar
 import com.aicode.core.ui.FloatingTabBar
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.ui.FloatingTabItem
 import com.aicode.core.ui.SelectionActionButton
 import com.aicode.core.ui.SelectionActionDangerButton
@@ -116,6 +118,7 @@ import com.aicode.core.ui.SettingsGroup
 import com.aicode.core.ui.SettingsGroupHeader
 import com.aicode.core.ui.SettingsRow
 import com.aicode.core.ui.settingsPageBackground
+import com.aicode.core.ui.AppIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,6 +146,7 @@ fun ProviderEditorScreen(
     var customMetadata by remember { mutableStateOf<Map<String, ModelMetadata>>(emptyMap()) }
     var editingModel by remember { mutableStateOf<String?>(null) }
     val pagerState = rememberPagerState(initialPage = initialTab) { 2 }
+    val navBottom = rememberNavigationBarBottomInset()
     LaunchedEffect(initialTab) {
         if (pagerState.currentPage != initialTab) {
             pagerState.animateScrollToPage(initialTab)
@@ -265,6 +269,7 @@ fun ProviderEditorScreen(
 
     Scaffold(
         containerColor = settingsPageBackground(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(if (initialProvider == null) stringResource(R.string.provider_add) else stringResource(R.string.provider_edit)) },
@@ -281,7 +286,7 @@ fun ProviderEditorScreen(
                             saveAndNavigateBack()
                         }
                     }) {
-                        Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
+                        AppIcon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 actions = {
@@ -299,7 +304,7 @@ fun ProviderEditorScreen(
                         scope.launch { pagerState.animateScrollToPage(1) }
                         showAddModelSheet = true
                     }) {
-                        Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.provider_add_model))
+                        AppIcon(FeatherIcons.Plus, contentDescription = stringResource(R.string.provider_add_model))
                     }
                 }
             )
@@ -320,6 +325,7 @@ fun ProviderEditorScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(configScrollState)
+                            .navigationBarsPadding()
                             .padding(horizontal = Spacing.lg)
                             .padding(bottom = 70.dp),
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
@@ -345,7 +351,7 @@ fun ProviderEditorScreen(
                                     PasswordVisualTransformation()
                                 },
                                 trailing = {
-                                    Icon(
+                                    AppIcon(
                                         imageVector = if (apiKeyVisible) FeatherIcons.EyeOff else FeatherIcons.Eye,
                                         contentDescription = stringResource(
                                             if (apiKeyVisible) R.string.provider_hide_api_key else R.string.provider_show_api_key
@@ -536,7 +542,7 @@ fun ProviderEditorScreen(
                                             onClick = { editorState.dashboardScriptPath = "" },
                                             modifier = Modifier.size(32.dp)
                                         ) {
-                                            Icon(
+                                            AppIcon(
                                                 imageVector = FeatherIcons.X,
                                                 contentDescription = stringResource(R.string.provider_dashboard_clear_script),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -551,7 +557,7 @@ fun ProviderEditorScreen(
                                         },
                                         modifier = Modifier.size(36.dp)
                                     ) {
-                                        Icon(
+                                        AppIcon(
                                             imageVector = FeatherIcons.Folder,
                                             contentDescription = stringResource(R.string.provider_dashboard_select_script),
                                             tint = MaterialTheme.colorScheme.primary,
@@ -597,7 +603,7 @@ fun ProviderEditorScreen(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 } else {
-                                    Icon(
+                                    AppIcon(
                                         imageVector = FeatherIcons.Play,
                                         contentDescription = stringResource(R.string.provider_dashboard_run_test),
                                         tint = if (editorState.dashboardScriptPath.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
@@ -665,7 +671,7 @@ fun ProviderEditorScreen(
                             ),
                             modifier = Modifier.onboardingTarget(OnboardingStep.PROVIDER_FETCH_MODELS)
                         ) {
-                            Icon(FeatherIcons.DownloadCloud, contentDescription = null, modifier = Modifier.size(18.dp))
+                            AppIcon(FeatherIcons.DownloadCloud, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(Spacing.xs))
                             Text(stringResource(R.string.provider_fetch_models))
                         }
@@ -698,7 +704,7 @@ fun ProviderEditorScreen(
                         LazyColumn(
                             state = modelsListState,
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(bottom = if (isSelectionMode) 88.dp else 70.dp)
+                            contentPadding = PaddingValues(bottom = (if (isSelectionMode) 88.dp else 70.dp) + navBottom)
                         ) {
                             itemsIndexed(
                                 items = editorState.models,

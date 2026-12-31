@@ -67,6 +67,14 @@ interface WorkspaceRepository : ActiveWorkspacePathSource {
 
     suspend fun createWorkspace(rawName: String): Workspace?
 
+    /** 最近一次创建工作树失败的原因（git 输出或校验提示）；消费后清空。 */
+    val worktreeError: StateFlow<String?>
+
+    fun consumeWorktreeError()
+
+    /** 在指定工作区下创建 git 工作树（目录固定为 `<原工作区>/.worktrees/<name>`，基于新分支）。 */
+    suspend fun createWorktree(parentRef: WorkspaceRef, name: String, branch: String): Workspace?
+
     /** 添加外部（SAF）工作区，持久化 Uri 授权。 */
     suspend fun addExternalWorkspace(uri: Uri): Workspace?
 
@@ -76,6 +84,12 @@ interface WorkspaceRepository : ActiveWorkspacePathSource {
 
     /** 当前前台工作区（与当前后端实例一致时才非 null）。 */
     fun activeWorkspace(): Workspace?
+
+    /**
+     * 解析指定执行后端的一份工作区快照，不改变前台后端或工作区选择。
+     * 插件显式选择本地/远程通道时用它建立固定的执行上下文。
+     */
+    suspend fun workspaceForBackend(backendId: String): Workspace?
 
     suspend fun setWorkspacesCollapsed(refs: List<WorkspaceRef>, collapsed: Boolean)
 

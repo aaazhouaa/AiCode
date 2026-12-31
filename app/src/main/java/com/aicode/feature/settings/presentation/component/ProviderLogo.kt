@@ -2,7 +2,6 @@ package com.aicode.feature.settings.presentation.component
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -14,12 +13,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aicode.R
 import com.aicode.core.theme.Brand
+import com.aicode.core.theme.LocalThemeIcons
+import com.aicode.core.theme.findProviderIcon
+import com.aicode.core.ui.rememberThemeIconBitmap
 import com.aicode.feature.agent.domain.provider.model.AIProviderConfig
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Cpu
 import android.content.Context
 import androidx.compose.ui.res.stringResource
+import com.aicode.core.ui.AppIcon
 
 /**
  * 提供商最终命中的品牌 key：优先按提供商名称识别品牌名，未命中再按协议类型兜底。
@@ -67,6 +70,7 @@ fun modelBrandKey(modelName: String): String {
         target.contains("openrouter") -> "openrouter"
         target.contains("perplexity") -> "perplexity"
         target.contains("siliconflow") || target.contains("硅基") -> "siliconflow"
+        target.contains("rainyun") || target.contains("雨云") -> "rainyun"
         // ollama 必须在 meta 之前：ollama 名称含 "llama"，否则会被 meta 规则误匹配
         target.contains("ollama") -> "ollama"
         target.contains("meta") || target.contains("llama") -> "meta"
@@ -92,6 +96,7 @@ fun brandDisplayName(context: Context, key: String): String = when (key) {
     "openrouter" -> "OpenRouter"
     "perplexity" -> "Perplexity"
     "siliconflow" -> context.getString(R.string.provider_brand_siliconflow)
+    "rainyun" -> context.getString(R.string.provider_brand_rainyun)
     "ollama" -> "Ollama"
     "meta" -> "Meta"
     "mistral" -> "Mistral"
@@ -116,6 +121,7 @@ fun brandLogoRes(key: String): Int? = when (key) {
     "openrouter" -> R.drawable.logo_openrouter
     "perplexity" -> R.drawable.logo_perplexity
     "siliconflow" -> R.drawable.logo_siliconflow
+    "rainyun" -> R.drawable.logo_rainyun
     "ollama" -> R.drawable.logo_ollama
     "meta" -> R.drawable.logo_meta
     "mistral" -> R.drawable.logo_mistral
@@ -144,6 +150,21 @@ fun ProviderLogoIcon(
     modifier: Modifier = Modifier,
     size: Dp = 22.dp
 ) {
+    val icons = LocalThemeIcons.current
+    val themeEntry = provider?.let { config ->
+        icons.findProviderIcon(
+            listOf(config.name, config.id, config.baseUrl, config.defaultModel).filter(String::isNotBlank)
+        )
+    }
+    val themeBitmap = rememberThemeIconBitmap(themeEntry)
+    if (themeBitmap != null) {
+        Image(
+            bitmap = themeBitmap,
+            contentDescription = provider?.name ?: "AI Vendor",
+            modifier = modifier.size(size)
+        )
+        return
+    }
     val res = providerLogoRes(provider)
     if (res != null) {
         val brandKey = providerBrandKey(provider)
@@ -154,7 +175,7 @@ fun ProviderLogoIcon(
             modifier = modifier.size(size)
         )
     } else {
-        Icon(
+        AppIcon(
             imageVector = FeatherIcons.Cloud,
             contentDescription = stringResource(R.string.common_ai_providers),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -172,6 +193,16 @@ fun ModelLogoIcon(
     modifier: Modifier = Modifier,
     size: Dp = 22.dp
 ) {
+    val themeEntry = LocalThemeIcons.current.findProviderIcon(listOf(modelName))
+    val themeBitmap = rememberThemeIconBitmap(themeEntry)
+    if (themeBitmap != null) {
+        Image(
+            bitmap = themeBitmap,
+            contentDescription = modelName,
+            modifier = modifier.size(size)
+        )
+        return
+    }
     val key = modelBrandKey(modelName)
     val res = brandLogoRes(key)
     if (res != null) {
@@ -182,7 +213,7 @@ fun ModelLogoIcon(
             modifier = modifier.size(size)
         )
     } else {
-        Icon(
+        AppIcon(
             imageVector = FeatherIcons.Cpu,
             contentDescription = stringResource(R.string.provider_model_icon),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,

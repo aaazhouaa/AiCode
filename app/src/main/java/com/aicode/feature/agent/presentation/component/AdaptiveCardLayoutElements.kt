@@ -25,7 +25,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
@@ -40,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -64,6 +64,11 @@ import com.aicode.feature.agent.domain.provider.model.ScrollRowElement
 import com.aicode.feature.agent.domain.provider.model.SpacerElement
 import com.aicode.feature.agent.domain.provider.model.TabElement
 import com.aicode.feature.agent.domain.provider.model.TabSetElement
+import com.aicode.feature.agent.domain.provider.model.TextBlockElement
+import com.aicode.core.ui.AppIcon
+
+/** Row 内会撑满宽度的文本对齐方式。 */
+private val ALIGNED_TEXT = setOf("right", "end", "center")
 
 @Composable
 internal fun RenderColumnSet(
@@ -88,7 +93,11 @@ internal fun RenderColumnSet(
             .applyPadding(element.padding)
             .applyConstraints(minHeightDp = element.minHeightDp, maxHeightDp = element.maxHeightDp),
         horizontalArrangement = horizontalArrangement,
-        verticalAlignment = if (isCompact) Alignment.CenterVertically else Alignment.Top
+        verticalAlignment = when (element.verticalContentAlignment?.trim()?.lowercase()) {
+            "center" -> Alignment.CenterVertically
+            "bottom" -> Alignment.Bottom
+            else -> if (isCompact) Alignment.CenterVertically else Alignment.Top
+        }
     ) {
         element.columns.forEachIndexed { index, column ->
             if (!isCompact && index > 0 && column.separator) {
@@ -165,7 +174,12 @@ internal fun RenderContainer(
     onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val (bgColor, borderCol) = resolveContainerColors(container.style)
+    val (bgColor, styleBorder) = resolveContainerColors(container.style)
+    val borderCol = when {
+        !container.border -> Color.Transparent
+        container.borderColorHex != null -> parseHexColor(container.borderColorHex) ?: styleBorder
+        else -> styleBorder
+    }
     val topSpacing = resolveSpacing(container.spacing)
     val cornerRadius = container.cornerRadiusDp?.dp ?: Radius.sm
     val shape = RoundedCornerShape(cornerRadius)
@@ -232,9 +246,19 @@ internal fun RenderRow(
     ) {
         row.items.forEachIndexed { index, child ->
             val weight = row.itemWeights.getOrNull(index)
+            val alignedText = child is TextBlockElement &&
+                child.horizontalAlignment?.trim()?.lowercase() in ALIGNED_TEXT
+            // 未声明 weight 的子元素按内容宽度：容器与长文本若撑满会把同行的弹性子元素挤成 0 宽。
+            if (child is TextBlockElement && weight == null && !alignedText) {
+                RenderTextBlock(child, isCompact, Modifier, fillWidth = false)
+                return@forEachIndexed
+            }
             val childModifier = when {
                 weight != null -> Modifier.weight(weight)
                 child is ColumnElement || child is ColumnSetElement -> Modifier.weight(1f)
+                // 右对齐 / 居中的文本会撑满宽度，让它参与剩余空间分配，避免把同行的 weight 子元素挤成 0 宽。
+                alignedText -> Modifier.weight(1f)
+                child is ContainerElement -> Modifier.wrapContentWidth(unbounded = true)
                 else -> Modifier
             }
             Box(modifier = childModifier) {
@@ -251,8 +275,9 @@ internal fun RenderFactSet(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        verticalArrangement = Arrangement.spacedBy(element.gapDp?.dp ?: Spacing.xs)
     ) {
+        val fontSize = (element.fontSizeSp ?: 12f).sp
         element.facts.forEach { fact ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -261,12 +286,12 @@ internal fun RenderFactSet(
             ) {
                 Text(
                     text = fact.title,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = fontSize),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = fact.value,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = fontSize),
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.End
@@ -470,7 +495,7 @@ private fun TabLabel(
     ) {
         val iconVector = tab.icon?.let { resolveIcon(it) }
         if (iconVector != null) {
-            Icon(
+            AppIcon(
                 imageVector = iconVector,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
@@ -549,7 +574,7 @@ private fun RenderPillsTabBar(
                 ) {
                     val iconVector = tab.icon?.let { resolveIcon(it) }
                     if (iconVector != null) {
-                        Icon(
+                        AppIcon(
                             imageVector = iconVector,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),

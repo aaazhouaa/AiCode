@@ -7,10 +7,12 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,7 +26,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -53,6 +54,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.FloatingTabBar
 import com.aicode.core.ui.FloatingTabItem
@@ -73,6 +75,7 @@ import compose.icons.feathericons.UploadCloud
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import com.aicode.core.ui.AppIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,6 +101,7 @@ fun RemoteServerScreen(
     }
     val mountScrollState = rememberScrollState()
     val ftpScrollState = rememberScrollState()
+    val navBottom = rememberNavigationBarBottomInset()
     val tabsScrolling by remember {
         derivedStateOf {
             connListState.isScrollInProgress ||
@@ -115,6 +119,7 @@ fun RemoteServerScreen(
 
     Scaffold(
         containerColor = settingsPageBackground(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -124,16 +129,16 @@ fun RemoteServerScreen(
                 title = { Text(stringResource(R.string.remote_workspace_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
+                        AppIcon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 actions = {
                     if (pagerState.currentPage == 0) {
                         IconButton(onClick = { showHostKeysScreen = true }) {
-                            Icon(FeatherIcons.Key, contentDescription = stringResource(R.string.ssh_host_key_settings_title))
+                            AppIcon(FeatherIcons.Key, contentDescription = stringResource(R.string.ssh_host_key_settings_title))
                         }
                         IconButton(onClick = { showSyncSettingsSheet = true }) {
-                            Icon(FeatherIcons.Settings, contentDescription = stringResource(R.string.sync_settings_title))
+                            AppIcon(FeatherIcons.Settings, contentDescription = stringResource(R.string.sync_settings_title))
                         }
                     }
                     if (pagerState.currentPage == 0 || pagerState.currentPage == 1) {
@@ -146,7 +151,7 @@ fun RemoteServerScreen(
                                 showAddMountDialog = true
                             }
                         }) {
-                            Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.common_add))
+                            AppIcon(FeatherIcons.Plus, contentDescription = stringResource(R.string.common_add))
                         }
                     }
                 }
@@ -177,7 +182,7 @@ fun RemoteServerScreen(
                                 .fillMaxSize()
                                 .padding(horizontal = Spacing.lg),
                             // 底部预留 tab 栏高度，最后一行可完全滚到悬浮 tab 栏之上
-                            contentPadding = PaddingValues(top = Spacing.sm, bottom = 70.dp),
+                            contentPadding = PaddingValues(top = Spacing.sm, bottom = 70.dp + navBottom),
                             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                         ) {
                             itemsIndexed(
@@ -289,7 +294,7 @@ fun RemoteServerScreen(
 
             uiState.error?.let { error ->
                 Snackbar(
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
                     action = {
                         TextButton(onClick = { viewModel.clearError() }) {
                             Text(stringResource(R.string.common_close))
@@ -474,6 +479,7 @@ private fun SettingsList(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
+            .navigationBarsPadding()
             .padding(horizontal = Spacing.lg)
             .padding(bottom = 70.dp)
     ) {

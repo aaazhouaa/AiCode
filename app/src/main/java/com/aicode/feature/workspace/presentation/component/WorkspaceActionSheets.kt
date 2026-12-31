@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,15 +36,18 @@ import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.dialogTextFieldColors
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Edit2
+import compose.icons.feathericons.GitBranch
 import compose.icons.feathericons.HardDrive
 import compose.icons.feathericons.Plus
 import compose.icons.feathericons.Trash2
+import com.aicode.core.ui.AppIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WorkspaceMoreSheet(
     displayName: String,
     canDelete: Boolean,
+    onCreateWorktree: (() -> Unit)?,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
@@ -71,6 +73,13 @@ internal fun WorkspaceMoreSheet(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(bottom = Spacing.sm)
             )
+            onCreateWorktree?.let { onClick ->
+                WorkspaceAddActionRow(
+                    icon = FeatherIcons.GitBranch,
+                    label = stringResource(R.string.workspace_create_worktree),
+                    onClick = onClick
+                )
+            }
             WorkspaceAddActionRow(
                 icon = FeatherIcons.Edit2,
                 label = stringResource(R.string.workspace_rename),
@@ -240,7 +249,7 @@ private fun WorkspaceAddActionRow(
             .padding(horizontal = Spacing.xs, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
+        AppIcon(
             icon,
             contentDescription = null,
             tint = when {

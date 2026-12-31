@@ -6,6 +6,7 @@ import com.aicode.feature.agent.domain.model.AgentAttachment
 import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.model.AgentUIMessage
 import com.aicode.feature.agent.domain.model.ChatSession
+import com.aicode.feature.agent.domain.model.ReasoningEffort
 import com.aicode.feature.agent.domain.model.MessageRole
 import com.aicode.feature.agent.domain.tool.ToolCall
 import com.aicode.feature.agent.domain.session.external.ExternalAttachmentContext
@@ -83,7 +84,10 @@ object ExternalSessionUiMapper {
                 content = text,
                 timestamp = timestamp,
                 reasoning = reasoning,
-                attachments = mappedAttachments
+                attachments = mappedAttachments,
+                inputTokens = message.usage?.inputTokens ?: 0,
+                outputTokens = message.usage?.outputTokens ?: 0,
+                cachedInputTokens = message.usage?.cachedInputTokens ?: 0
             )
         }
         message.blocks.filterIsInstance<ExternalMessageBlock.Tool>().forEachIndexed { index, tool ->
@@ -186,7 +190,11 @@ object ExternalSessionUiMapper {
         providerId = session.providerId,
         model = session.model,
         isPinned = session.isPinned,
-        workflowId = session.workflowId
+        workflowId = session.workflowId,
+        reasoningEffort = session.reasoningEffort
+            ?.takeIf { it.isNotBlank() }
+            ?.let { value -> ReasoningEffort.entries.firstOrNull { it.name.equals(value, ignoreCase = true) } }
+            ?: ReasoningEffort.MEDIUM
     )
 
     private fun parseJsonObjectOrEmpty(raw: String): JsonObject {

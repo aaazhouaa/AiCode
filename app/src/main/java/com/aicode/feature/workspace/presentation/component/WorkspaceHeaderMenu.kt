@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aicode.core.ui.AppIcon
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
@@ -181,6 +181,7 @@ fun WorkspaceHeaderSelector(
                 WorkspaceMoreSheet(
                     displayName = displayName(workspace),
                     canDelete = workspace.canDelete && workspaces.size > 1,
+                    onCreateWorktree = null,
                     onRename = {
                         moreRef = null
                         renameRef = workspace.ref
@@ -242,7 +243,7 @@ private fun WorkspaceHeaderAction(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
-        Icon(
+        AppIcon(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
@@ -275,7 +276,7 @@ private fun WorkspaceHeaderRow(
             .padding(start = Spacing.md, end = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
+        AppIcon(
             imageVector = if (external) FeatherIcons.HardDrive else FeatherIcons.Folder,
             contentDescription = null,
             tint = when {
@@ -300,7 +301,7 @@ private fun WorkspaceHeaderRow(
             modifier = Modifier.weight(1f)
         )
         IconButton(onClick = onMore, modifier = Modifier.size(32.dp)) {
-            Icon(
+            AppIcon(
                 imageVector = FeatherIcons.MoreVertical,
                 contentDescription = stringResource(R.string.common_more),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,

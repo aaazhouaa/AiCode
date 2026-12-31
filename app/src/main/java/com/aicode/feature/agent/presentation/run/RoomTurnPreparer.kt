@@ -88,6 +88,7 @@ class RoomTurnPreparer @Inject constructor(
         inputAttachments: List<AgentAttachment>,
         isAutoTrigger: Boolean,
         persistUserMessage: Boolean,
+        userMessageId: String? = null,
         skipTitleUpdate: Boolean,
         notificationSeqs: List<Long>
     ): RoomTurnSetup {
@@ -117,7 +118,9 @@ class RoomTurnPreparer @Inject constructor(
                 }
             }
             .orEmpty()
-        val userMsgId = prePersistedUserMessages.firstOrNull()?.persistedMessageId ?: UUID.randomUUID().toString()
+        val userMsgId = prePersistedUserMessages.firstOrNull()?.persistedMessageId
+            ?: userMessageId
+            ?: UUID.randomUUID().toString()
         var pendingTitleRequest: (() -> Unit)? = null
         if (!persistUserMessage) {
             // 目标续跑等内部轮次：不落库、不建检查点。

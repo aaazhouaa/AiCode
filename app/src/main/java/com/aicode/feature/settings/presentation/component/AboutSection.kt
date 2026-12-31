@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import androidx.compose.material3.Surface
@@ -57,6 +57,7 @@ import com.aicode.core.ui.SettingsDivider
 import com.aicode.core.ui.SettingsGroup
 import com.aicode.core.ui.SettingsRow
 import com.aicode.core.ui.openUrl
+import com.aicode.core.ui.AppIcon
 
 /**
  * 关于页：顶部应用信息卡，以及原项目地址、开源许可证、用户协议、隐私政策入口。
@@ -75,6 +76,7 @@ internal fun AboutSection() {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(horizontal = Spacing.lg)
             .padding(bottom = Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.md)
@@ -223,7 +225,7 @@ private fun UpdateChannelSheet(
                             )
                         }
                         if (selected) {
-                            Icon(
+                            AppIcon(
                                 imageVector = FeatherIcons.Check,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),

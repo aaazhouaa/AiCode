@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,6 +50,7 @@ import com.aicode.feature.settings.data.local.ProviderPreset
 import com.aicode.core.workspace.model.Workspace
 import androidx.compose.runtime.getValue
 import com.aicode.core.ui.settingsPageBackground
+import com.aicode.core.ui.AppIcon
 
 /** 使用手册在线文档站地址。 */
 private const val USER_GUIDE_DOCS_URL = "https://aicode.murk.top"
@@ -342,6 +342,7 @@ fun SettingsScreen(
     // 离开插件列表 / 详情时收起对应弹层，避免返回时意外重新弹出。
     LaunchedEffect(ui.section) {
         if (ui.section != SettingsSection.Plugins) ui.showPluginSettingsSheet = false
+        if (ui.section != SettingsSection.Plugins) ui.showPluginAddSheet = false
         if (ui.section != SettingsSection.PluginDetail) ui.showPluginUninstallConfirm = false
     }
 
@@ -408,7 +409,7 @@ fun SettingsScreen(
                 if (ui.appearanceBusy) return@open
                 if (it == SettingsSection.Log) {
                     ui.logReturnSection = SettingsSection.Menu
-                    logViewer.refreshLogs(filterServerName = null)
+                    logViewer.refreshLogs(sourceFilter = null)
                 }
                 ui.section = it
             }
@@ -418,7 +419,6 @@ fun SettingsScreen(
         viewModel = viewModel,
         pluginController = pluginController,
         logViewer = logViewer,
-        pluginZipLauncher = pluginZipLauncher,
         onNavigateBack = onNavigateBack,
         pluginLanguageTag = pluginLanguageTag,
         onboardingStep = onboardingStep,
@@ -571,7 +571,7 @@ fun SettingsScreen(
                     ),
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack, enabled = !ui.appearanceBusy) {
-                            Icon(
+                            AppIcon(
                                 FeatherIcons.ArrowLeft,
                                 contentDescription = stringResource(R.string.common_back)
                             )
@@ -591,7 +591,13 @@ fun SettingsScreen(
             targetState = ui.section,
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
-                val forward = targetState.depth() >= initialState.depth()
+                // 日志页是从任意位置临时跳过去看的终端页，进它永远是前进、离开永远是返回；
+                // 从二级详情页进来时层级相同，按深度判会把返回当成前进。
+                val forward = when {
+                    targetState == SettingsSection.Log -> true
+                    initialState == SettingsSection.Log -> false
+                    else -> targetState.depth() >= initialState.depth()
+                }
                 // sizeTransform 必须给 null：新旧内容尺寸本就一样，默认的尺寸补间只会让容器裁剪拖影。
                 ContentTransform(pageEnter(forward), pageExit(forward), sizeTransform = null)
             },
@@ -631,6 +637,7 @@ fun SettingsScreen(
             promptsAnnouncementText = promptsAnnouncementText,
             skillFileLauncher = skillFileLauncher,
             skillZipLauncher = skillZipLauncher,
+            pluginZipLauncher = pluginZipLauncher,
             logLevel = logLevel,
             selectedPlugin = selectedPlugin,
             pluginLanguageTag = pluginLanguageTag

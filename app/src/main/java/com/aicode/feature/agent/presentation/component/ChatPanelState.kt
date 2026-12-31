@@ -19,12 +19,14 @@ import com.aicode.feature.agent.domain.mention.FileMentionState
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.model.ChatDisplayText
 import com.aicode.feature.agent.domain.model.ChatSession
+import com.aicode.feature.agent.domain.model.CallSummary
 import com.aicode.feature.agent.domain.model.MessageRole
 import com.aicode.feature.agent.domain.model.ReasoningEffort
 import com.aicode.feature.agent.domain.model.TodoItem
 import com.aicode.feature.agent.domain.model.UserMessageAnchor
 import com.aicode.feature.agent.domain.provider.model.AIProviderConfig
 import com.aicode.feature.agent.domain.provider.model.DashboardContext
+import com.aicode.feature.agent.domain.provider.model.ModelContextPolicy
 import com.aicode.feature.agent.domain.provider.model.ModelMetadata
 import com.aicode.feature.agent.domain.provider.model.ProviderDashboardState
 import com.aicode.feature.agent.domain.provider.model.modelMetadataKey
@@ -49,6 +51,8 @@ import com.aicode.feature.agent.presentation.RunningToolOutput
 import com.aicode.feature.agent.presentation.SessionGoalUi
 import com.aicode.feature.agent.presentation.StreamingAssistantMessage
 import com.aicode.feature.agent.presentation.SubAgentCardState
+import com.aicode.feature.agent.presentation.dashboard.ChatPluginDashboardEffects
+import com.aicode.feature.agent.presentation.dashboard.ChatPluginDashboardsViewModel
 import com.aicode.feature.agent.presentation.run.RewindContextUsage
 import com.aicode.feature.execution.domain.ConnectionState
 import com.aicode.feature.execution.domain.ExecutionBackend
@@ -87,7 +91,9 @@ internal data class ChatPanelSessionState(
     val reasoningEffort: ReasoningEffort,
     val fastMode: Boolean,
     val autoExpandReasoning: Boolean,
-    val providerModel: Pair<String?, String?>
+    val providerModel: Pair<String?, String?>,
+    /** 当前会话的模型调用聚合（来自 llm_call_records），供面板上下文使用；未绑定会话时为 null。 */
+    val callSummary: CallSummary?
 )
 
 /** 运行态（流式、重试、排队、审批、提问等）的只读快照。 */
@@ -123,6 +129,7 @@ internal data class ChatPanelRunState(
     val pendingPlanApprovalSessionTitle: String,
     val targetRewindMessageId: String?,
     val rewindConflicts: List<String>,
+    val isRewinding: Boolean,
     val pendingScroll: Pair<String, String>?,
     val subAgentCards: Map<String, SubAgentCardState>
 )
@@ -227,6 +234,16 @@ internal class ChatPanelState(
             agentState = agentStateStr,
             sessionMode = session.mode.name.lowercase(),
             reasoningEffort = session.reasoningEffort.apiValue,
+            totalCachedTokens = session.callSummary?.cachedInputTokens ?: 0,
+            callCount = session.callSummary?.calls ?: 0,
+            modelDurationMillis = session.callSummary?.totalDurationMillis ?: 0,
+            avgTtfbMillis = session.callSummary?.avgTtfbMillis ?: 0.0,
+            outputTokensPerSecond = session.callSummary?.outputTokensPerSecond ?: 0.0,
+            // 刚切换到本进程还没发过请求的会话时运行态没有估算，用最近一次请求返回的输入 token 近似。
+            contextUsedTokens = session.sessionId?.let { run.contextUsages[it]?.inputTokens }?.takeIf { it > 0 } ?: effLastInput,
+            contextLimitTokens = session.sessionId?.let { run.contextUsages[it]?.inputBudget }?.takeIf { it > 0 }
+                ?: metadata?.let { ModelContextPolicy.effectiveInputBudget(it) } ?: 0,
+            userTurnCount = session.messages.messages.count { it.role == MessageRole.USER },
             refreshReason = refreshReason
         )
     }
@@ -275,6 +292,7 @@ internal fun rememberChatPanelState(
     val isCancelling by viewModel.isCancelling.collectAsStateWithLifecycle()
     val targetRewindMessageId by viewModel.targetRewindMessageId.collectAsStateWithLifecycle()
     val rewindConflicts by viewModel.rewindConflicts.collectAsStateWithLifecycle()
+    val isRewinding by viewModel.isRewinding.collectAsStateWithLifecycle()
     val pendingPlanApproval by viewModel.pendingPlanApproval.collectAsStateWithLifecycle()
     val pendingPlanApprovalSessionTitle by viewModel.pendingPlanApprovalSessionTitle.collectAsStateWithLifecycle()
     val navigationAnchors by viewModel.navigationAnchors.collectAsStateWithLifecycle()
@@ -366,6 +384,11 @@ internal fun rememberChatPanelState(
 
     // 插件聊天显示投影：只在当前本机会话的已完成助手消息上做纯文本投影，不写回消息本身。
     LaunchedEffect(currentSessionId) { chatDisplayViewModel.setSession(currentSessionId) }
+
+    // 自定义面板共用的会话级模型调用聚合：跟随当前会话切换查询，供应商脚本面板与插件面板都从 buildDashboardContext 取。
+    val pluginDashboards: ChatPluginDashboardsViewModel = hiltViewModel()
+    LaunchedEffect(currentSessionId) { pluginDashboards.bindSession(currentSessionId) }
+    val sessionCallSummary by pluginDashboards.sessionSummary.collectAsStateWithLifecycle()
     // 输入 "/" 打开命令菜单时重扫技能，反映磁盘上技能的增删改。
     LaunchedEffect(inputText) {
         if (inputText == "/") viewModel.refreshSlashCommands()
@@ -389,7 +412,8 @@ internal fun rememberChatPanelState(
             reasoningEffort = currentSessionReasoningEffort,
             fastMode = currentSessionFastMode,
             autoExpandReasoning = autoExpandReasoning,
-            providerModel = sessionProviderModel
+            providerModel = sessionProviderModel,
+            callSummary = sessionCallSummary
         ),
         run = ChatPanelRunState(
             agentState = agentState,
@@ -416,6 +440,7 @@ internal fun rememberChatPanelState(
             pendingPlanApprovalSessionTitle = pendingPlanApprovalSessionTitle,
             targetRewindMessageId = targetRewindMessageId,
             rewindConflicts = rewindConflicts,
+            isRewinding = isRewinding,
             pendingScroll = pendingScroll,
             subAgentCards = subAgentCards
         ),
@@ -458,6 +483,7 @@ internal fun rememberChatPanelState(
     )
 
     ChatDashboardEffects(state = state, viewModel = viewModel, settingsViewModel = settingsViewModel)
+    ChatPluginDashboardEffects(state = state, viewModel = pluginDashboards)
 
     return state
 }

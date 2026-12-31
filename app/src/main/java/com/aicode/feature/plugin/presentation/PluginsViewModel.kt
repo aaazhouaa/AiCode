@@ -12,6 +12,7 @@ import com.aicode.feature.plugin.domain.InstalledPlugin
 import com.aicode.feature.plugin.domain.PluginInstallOrigin
 import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.plugin.domain.PluginPreview
+import com.aicode.feature.plugin.data.index.PluginReleaseAsset
 import com.aicode.feature.plugin.runtime.PluginDependencyUiState
 import com.aicode.feature.plugin.runtime.PluginRuntimeStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,6 +21,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /**
  * 插件页 ViewModel：把插件列表与加载状态直接暴露，其余状态与动作按职责委托给各协调器
@@ -52,6 +54,10 @@ class PluginsViewModel @Inject constructor(
     val chatDisplayGrants = grants.chatDisplayGrants
 
     val importState: StateFlow<PluginImportState> = installCoordinator.importState
+
+    val repositoryResolve: StateFlow<PluginRepositoryResolveState> = installCoordinator.repositoryResolve
+
+    val pendingToggles: StateFlow<Map<String, Boolean>> = installCoordinator.pendingToggles
 
     val dependencyStates: StateFlow<Map<String, PluginDependencyUiState>> = runtimeState.dependencyStates
 
@@ -115,6 +121,21 @@ class PluginsViewModel @Inject constructor(
         installCoordinator.dismissImport(viewModelScope)
     }
 
+    /** 按仓库地址查找可安装的插件包；结果在 [repositoryResolve] 里。 */
+    fun resolveRepository(input: String) {
+        installCoordinator.resolveRepository(input, viewModelScope)
+    }
+
+    /** 下载选定的插件包并进入安装预览。 */
+    fun installFromRepository(repository: String, asset: PluginReleaseAsset) {
+        installCoordinator.installFromRepository(repository, asset, viewModelScope)
+    }
+
+    /** 关闭「添加插件」弹层时清掉上次查询结果。 */
+    fun resetRepositoryResolve() {
+        installCoordinator.resetRepositoryResolve()
+    }
+
     fun setDevMode(enabled: Boolean) {
         devProjectsCoordinator.setDevMode(enabled, viewModelScope)
     }
@@ -143,9 +164,17 @@ class PluginsViewModel @Inject constructor(
         devProjectsCoordinator.refreshDevProjects(viewModelScope)
     }
 
-    /** 从开发目录打 zip 后走现有预览流程，安装仍需使用者在预览里确认。 */
-    fun installDevProject(project: PluginDevProject) {
-        installCoordinator.installDevProject(project, viewModelScope)
+    /** 打开尚未登记的开发项目的开关：直接从开发目录登记并启用。 */
+    fun enableDevProject(project: PluginDevProject) {
+        installCoordinator.enableDevProject(project, viewModelScope)
+    }
+
+    fun reloadDevProject(dirName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            devProjectsCoordinator.reloadDevProject(dirName)?.let { error ->
+                installCoordinator.showDevFailure(listOf(error))
+            }
+        }
     }
 
     fun setEnabled(id: String, enabled: Boolean) {
@@ -191,14 +220,16 @@ class PluginsViewModel @Inject constructor(
 
     /**
      * 槽位动作入口：复核插件仍启用后调用 runtime 的 `ui.invoke`。
-     * handler 可返回 `{message}` 与可选的 `edits`；edits 交给调用方按编辑器会话校验后应用。
+     * handler 可返回 `{message}` 与可选的 `edits`；edits 交给调用方按编辑器会话校验后应用；
+     * 返回 Adaptive Card 时经 [PluginUiActionResult.card] 交给宿主弹层。[extraArgs] 供卡片弹层的 submit 回调传参。
      */
     fun runUiAction(
         entry: PluginUiEntry,
         entryContext: PluginEntryContext,
+        extraArgs: JsonObject = JsonObject(emptyMap()),
         onResult: (PluginUiActionResult) -> Unit
     ) {
-        uiActions.runAction(entry, entryContext, viewModelScope, onResult)
+        uiActions.runAction(entry, entryContext, viewModelScope, extraArgs, onResult)
     }
 
     /** 为插件设置页构造宿主桥；桥与 WebView 一起缓存，由 [PluginWebViewCache] 统一释放。 */

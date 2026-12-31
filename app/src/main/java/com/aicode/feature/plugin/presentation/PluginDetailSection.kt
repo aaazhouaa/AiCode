@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,6 +77,7 @@ import compose.icons.feathericons.Github
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.Tag
 import compose.icons.feathericons.User
+import com.aicode.core.ui.AppIcon
 
 /**
  * 插件详情与配置页面：
@@ -87,6 +88,7 @@ import compose.icons.feathericons.User
 internal fun PluginDetailSection(
     plugin: InstalledPlugin,
     onToggleEnabled: (Boolean) -> Unit,
+    pendingToggle: Boolean? = null,
     bridgeFactory: ((page: PluginPage, post: (String) -> Unit, onClosePage: () -> Unit) -> PluginWebBridge)? = null,
     onClosePage: () -> Unit = {},
     dependencyState: PluginDependencyUiState? = null,
@@ -129,6 +131,7 @@ internal fun PluginDetailSection(
                 plugin = plugin,
                 languageTag = languageTag,
                 onToggleEnabled = onToggleEnabled,
+                pendingToggle = pendingToggle,
                 dependencyState = dependencyState,
                 onPrepareDependencies = onPrepareDependencies,
                 languageServerInstallStates = languageServerInstallStates,
@@ -164,6 +167,7 @@ private fun PluginNativeConfigContent(
     plugin: InstalledPlugin,
     languageTag: String,
     onToggleEnabled: (Boolean) -> Unit,
+    pendingToggle: Boolean? = null,
     dependencyState: PluginDependencyUiState? = null,
     onPrepareDependencies: () -> Unit = {},
     languageServerInstallStates: Map<String, LanguageServerInstallState> = emptyMap(),
@@ -200,6 +204,7 @@ private fun PluginNativeConfigContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(horizontal = Spacing.lg)
             .padding(bottom = Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
@@ -209,7 +214,8 @@ private fun PluginNativeConfigContent(
         PluginHeaderCard(
             plugin = plugin,
             languageTag = languageTag,
-            onToggleEnabled = onToggleEnabled
+            onToggleEnabled = onToggleEnabled,
+            pendingToggle = pendingToggle
         )
 
         if (plugin.content.shizuku != null || plugin.content.overlay != null ||
@@ -479,6 +485,7 @@ private fun PluginNativeConfigContent(
         }
 
         val dependency = plugin.content.runtime?.dependencies
+        val development = plugin.record.sourceKind == SOURCE_DEVELOPMENT
         if (dependency != null) {
             SettingsGroupHeader(text = stringResource(R.string.plugins_section_dependencies))
             SettingsGroup {
@@ -503,6 +510,13 @@ private fun PluginNativeConfigContent(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (development) {
+                            Text(
+                                text = stringResource(R.string.plugins_dependencies_dev_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         dependencyState?.message?.let { message ->
                             Text(
                                 text = message,
@@ -511,16 +525,18 @@ private fun PluginNativeConfigContent(
                             )
                         }
                     }
-                    TextButton(
-                        onClick = onPrepareDependencies,
-                        enabled = dependencyState?.running != true
-                    ) {
-                        Text(
-                            stringResource(
-                                if (dependencyState?.running == true) R.string.plugins_dependencies_preparing
-                                else R.string.plugins_dependencies_prepare
+                    if (!development) {
+                        TextButton(
+                            onClick = onPrepareDependencies,
+                            enabled = dependencyState?.running != true
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (dependencyState?.running == true) R.string.plugins_dependencies_preparing
+                                    else R.string.plugins_dependencies_prepare
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -533,7 +549,8 @@ private fun PluginNativeConfigContent(
 private fun PluginHeaderCard(
     plugin: InstalledPlugin,
     languageTag: String,
-    onToggleEnabled: (Boolean) -> Unit
+    onToggleEnabled: (Boolean) -> Unit,
+    pendingToggle: Boolean? = null
 ) {
     val manifest = plugin.manifest
     val groups = pluginCapabilityGroups(plugin.content, languageTag)
@@ -677,9 +694,9 @@ private fun PluginHeaderCard(
                     )
                 }
                 AppSwitch(
-                    checked = plugin.record.enabled && plugin.status == PluginStatus.OK,
+                    checked = (pendingToggle ?: plugin.record.enabled) && plugin.status == PluginStatus.OK,
                     onCheckedChange = onToggleEnabled,
-                    enabled = plugin.status == PluginStatus.OK
+                    enabled = plugin.status == PluginStatus.OK && pendingToggle == null
                 )
             }
         }
@@ -709,6 +726,10 @@ private fun pluginOriginText(plugin: InstalledPlugin): String {
             }
         }
         record.sourceKind == SOURCE_DEVELOPMENT -> stringResource(R.string.plugins_origin_dev)
+        record.origin == PluginInstallOrigin.KIND_REPOSITORY -> stringResource(
+            R.string.plugins_origin_repository,
+            repositoryDisplayName(record.repository.orEmpty())
+        )
         else -> stringResource(R.string.plugins_origin_local)
     }
 }
@@ -737,7 +758,7 @@ private fun CapabilityGroupRow(group: PluginCapabilityGroup, active: Boolean) {
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
+                AppIcon(
                     imageVector = group.icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,

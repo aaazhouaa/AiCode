@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.aicode.core.ui.SwipeToDeleteRow
@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.feature.agent.domain.provider.model.KeyRotationStrategy
 import com.aicode.feature.agent.domain.provider.model.MAX_KEY_WEIGHT
@@ -74,6 +75,7 @@ import com.aicode.core.ui.SettingsGroup
 import com.aicode.core.ui.SettingsGroupHeader
 import com.aicode.core.ui.SettingsRow
 import com.aicode.core.ui.settingsPageBackground
+import com.aicode.core.ui.AppIcon
 
 @Composable
 internal fun keyRotationStrategyLabel(strategy: KeyRotationStrategy): String = stringResource(
@@ -104,6 +106,7 @@ internal fun ProviderKeysPage(
     var nextRowId by remember { mutableIntStateOf(keys.size) }
     var expandedIds by remember { mutableStateOf(emptySet<Int>()) }
     val hapticFeedback = LocalHapticFeedback.current
+    val navBottom = rememberNavigationBarBottomInset()
 
     fun addKey() {
         val rowId = nextRowId
@@ -127,6 +130,7 @@ internal fun ProviderKeysPage(
 
     Scaffold(
         containerColor = settingsPageBackground(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.provider_multi_key_manage)) },
@@ -136,12 +140,12 @@ internal fun ProviderKeysPage(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
+                        AppIcon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { addKey() }) {
-                        Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.provider_multi_key_add))
+                        AppIcon(FeatherIcons.Plus, contentDescription = stringResource(R.string.provider_multi_key_add))
                     }
                 }
             )
@@ -153,7 +157,7 @@ internal fun ProviderKeysPage(
                 .fillMaxSize()
                 .padding(padding)
                 .imePadding(),
-            contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xl),
+            contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xl + navBottom),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             item {
@@ -244,7 +248,7 @@ internal fun ProviderKeysPage(
                             onClick = { onSetStrategy(item) },
                             trailing = {
                                 if (item == strategy) {
-                                    Icon(
+                                    AppIcon(
                                         imageVector = FeatherIcons.Check,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
@@ -348,7 +352,7 @@ private fun ProviderKeyCard(
                         PasswordVisualTransformation()
                     },
                     trailing = {
-                        Icon(
+                        AppIcon(
                             imageVector = if (valueVisible) FeatherIcons.EyeOff else FeatherIcons.Eye,
                             contentDescription = stringResource(
                                 if (valueVisible) R.string.provider_hide_api_key else R.string.provider_show_api_key
@@ -429,7 +433,7 @@ private fun StepperRow(
             )
         }
         IconButton(onClick = onDecrease, modifier = Modifier.size(32.dp)) {
-            Icon(
+            AppIcon(
                 imageVector = FeatherIcons.Minus,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -443,7 +447,7 @@ private fun StepperRow(
             modifier = Modifier.padding(horizontal = Spacing.xs)
         )
         IconButton(onClick = onIncrease, modifier = Modifier.size(32.dp)) {
-            Icon(
+            AppIcon(
                 imageVector = FeatherIcons.Plus,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -3,12 +3,14 @@ package com.aicode.feature.credentials.presentation.component
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -50,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.FloatingTabBar
 import com.aicode.core.ui.FloatingTabItem
@@ -70,6 +72,7 @@ import compose.icons.feathericons.Github
 import compose.icons.feathericons.Key
 import compose.icons.feathericons.Plus
 import compose.icons.feathericons.User
+import com.aicode.core.ui.AppIcon
 
 /**
  * 凭据与署名独立页：底部悬浮 tab 切换「署名」与「凭据」两个标签页。
@@ -102,6 +105,7 @@ fun CredentialScreen(
     val identityScrollState = rememberScrollState()
     val credentialListState = rememberLazyListState()
     val pagerState = rememberPagerState(initialPage = 0) { 2 }
+    val navBottom = rememberNavigationBarBottomInset()
     val tabsScrolling by remember {
         derivedStateOf {
             identityScrollState.isScrollInProgress || credentialListState.isScrollInProgress
@@ -118,6 +122,7 @@ fun CredentialScreen(
 
     Scaffold(
         containerColor = settingsPageBackground(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.git_credentials_and_identity)) },
@@ -127,17 +132,17 @@ fun CredentialScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
+                        AppIcon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { showAddSheet = true }) {
-                        Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.credential_add))
+                        AppIcon(FeatherIcons.Plus, contentDescription = stringResource(R.string.credential_add))
                     }
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.navigationBarsPadding()) }
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             HorizontalPager(
@@ -149,6 +154,7 @@ fun CredentialScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(identityScrollState)
+                            .navigationBarsPadding()
                             .padding(horizontal = Spacing.lg)
                             // 底部留出悬浮 tab 栏高度：滚动时内容可滚过 tab 区域被蒙版渐隐，
                             // 滚到底时最后一项停在 tab 上方不被遮挡。
@@ -188,13 +194,13 @@ fun CredentialScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = Spacing.xl)
-                                .padding(bottom = 70.dp)
+                                .padding(bottom = 70.dp + navBottom)
                         )
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             state = credentialListState,
-                            contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = 70.dp),
+                            contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = 70.dp + navBottom),
                             verticalArrangement = Arrangement.spacedBy(Spacing.md)
                         ) {
                             item(key = "header") {
@@ -363,7 +369,7 @@ private fun CredentialItem(
                 )
             }
             // 右侧大于号：与远程连接/MCP 行一致，整行点击编辑。
-            Icon(
+            AppIcon(
                 imageVector = FeatherIcons.ChevronRight,
                 contentDescription = stringResource(R.string.common_edit),
                 tint = MaterialTheme.semanticColors.subtleText,
@@ -382,11 +388,11 @@ private fun PlatformIcon(host: String, modifier: Modifier = Modifier) {
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
     when {
         host.contains("github", ignoreCase = true) ->
-            Icon(FeatherIcons.Github, contentDescription = null, tint = tint, modifier = modifier)
+            AppIcon(FeatherIcons.Github, contentDescription = null, tint = tint, modifier = modifier)
         host.contains("gitee", ignoreCase = true) ->
-            Icon(painterResource(R.drawable.logo_gitee), contentDescription = null, tint = tint, modifier = modifier)
+            AppIcon(painterResource(R.drawable.logo_gitee), contentDescription = null, tint = tint, modifier = modifier)
         else ->
-            Icon(FeatherIcons.Key, contentDescription = null, tint = tint, modifier = modifier)
+            AppIcon(FeatherIcons.Key, contentDescription = null, tint = tint, modifier = modifier)
     }
 }
 

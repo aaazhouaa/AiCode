@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,14 +22,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -38,13 +42,13 @@ import androidx.compose.ui.unit.dp
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
-import com.aicode.core.ui.AppSwitch
 import com.aicode.feature.plugin.domain.InstalledPlugin
 import com.aicode.feature.plugin.domain.PluginErrorCode
-import com.aicode.feature.plugin.domain.PluginStatus
+import com.aicode.feature.plugin.domain.PluginManifestParser
 import com.aicode.core.ui.LazyGroupItem
-import com.aicode.core.ui.McpPill
+import com.aicode.core.ui.ModelSearchField
 import com.aicode.core.ui.SettingsDivider
 import com.aicode.core.ui.SettingsEmptyState
 import com.aicode.core.ui.SettingsGroup
@@ -55,8 +59,8 @@ import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Code
 import compose.icons.feathericons.Folder
 import compose.icons.feathericons.Package
-import compose.icons.feathericons.Power
 import compose.icons.feathericons.Tag
+import com.aicode.core.ui.AppIcon
 
 /** 开发者侧载目录里的插件项目：列表版式与已安装一致，点击进入独立详情页。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,12 +69,39 @@ internal fun DevPluginsPage(
     projects: List<PluginDevProject>,
     plugins: List<InstalledPlugin>,
     devRootPath: String,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     listState: LazyListState,
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenDetail: (PluginDevProject) -> Unit,
-    onSetEnabled: (PluginDevProject, Boolean) -> Unit
+    onSetEnabled: (PluginDevProject, Boolean) -> Unit,
+    pendingToggles: Map<String, Boolean>
 ) {
+    val languageTag = currentLanguageTag()
+    var selectedFilter by rememberSaveable { mutableStateOf(InstalledPluginFilter.ALL) }
+    val visibleProjects = remember(projects, plugins, searchQuery, selectedFilter, languageTag) {
+        val query = searchQuery.trim().lowercase()
+        projects.map { project ->
+            project to (plugins.firstOrNull { it.id == PluginManifestParser.developmentPluginId(project.pluginId) } ?: project.preview)
+        }
+            .filter { (project, row) ->
+                val matchesFilter = when (selectedFilter) {
+                    InstalledPluginFilter.ALL -> true
+                    InstalledPluginFilter.ENABLED -> row?.record?.enabled == true
+                    InstalledPluginFilter.DISABLED -> row != null && !row.record.enabled
+                }
+                val matchesQuery = query.isEmpty() || project.dirName.lowercase().contains(query) ||
+                    row?.let {
+                        it.displayName(languageTag).lowercase().contains(query) ||
+                            it.id.lowercase().contains(query) ||
+                            it.manifest?.publisher?.lowercase()?.contains(query) == true ||
+                            it.manifest?.description?.resolve(languageTag)?.lowercase()?.contains(query) == true
+                    } == true
+                matchesFilter && matchesQuery
+            }
+    }
+    val navBottom = rememberNavigationBarBottomInset()
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = onRefresh,
@@ -79,7 +110,7 @@ internal fun DevPluginsPage(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = 112.dp),
+            contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = 112.dp + navBottom),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             if (projects.isEmpty()) {
@@ -94,34 +125,55 @@ internal fun DevPluginsPage(
                     )
                 }
             } else {
-                itemsIndexed(
-                    items = projects,
-                    key = { _, project -> project.dirName },
-                    contentType = { _, _ -> "dev-row" }
-                ) { _, project ->
-                    val installed = plugins.firstOrNull { it.id == project.pluginId }
-                    LazyGroupItem {
-                        DevPluginRow(
-                            project = project,
-                            installed = installed,
-                            onClick = { onOpenDetail(project) },
-                            onSetEnabled = { onSetEnabled(project, it) }
-                        )
+                item(key = "search", contentType = "search") {
+                    ModelSearchField(
+                        query = searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        placeholder = stringResource(R.string.plugins_search_placeholder),
+                        modifier = Modifier.padding(bottom = Spacing.xs)
+                    )
+                }
+                item(key = "filter", contentType = "filter") {
+                    InstalledPluginFilterRow(
+                        selected = selectedFilter,
+                        onSelect = { selectedFilter = it },
+                        modifier = Modifier.padding(bottom = Spacing.xs)
+                    )
+                }
+                if (visibleProjects.isEmpty()) {
+                    item(key = "search-empty", contentType = "empty") {
+                        PluginSearchEmptyState()
                     }
+                } else {
+                itemsIndexed(
+                    items = visibleProjects,
+                    key = { _, (project) -> project.dirName },
+                    contentType = { _, _ -> "dev-row" }
+                ) { _, (project, row) ->
+                    LazyGroupItem {
+                        if (row != null) {
+                            PluginRow(
+                                plugin = row,
+                                languageTag = languageTag,
+                                update = null,
+                                onToggleEnabled = { onSetEnabled(project, it) },
+                                pendingToggle = pendingToggles[PluginManifestParser.developmentPluginId(project.pluginId)],
+                                onClick = { onOpenDetail(project) }
+                            )
+                        } else {
+                            DevInvalidProjectRow(project = project, onClick = { onOpenDetail(project) })
+                        }
+                    }
+                }
                 }
             }
         }
     }
 }
 
+/** 清单无法解析的开发项目行。 */
 @Composable
-private fun DevPluginRow(
-    project: PluginDevProject,
-    installed: InstalledPlugin?,
-    onClick: () -> Unit,
-    onSetEnabled: (Boolean) -> Unit
-) {
-    val languageTag = currentLanguageTag()
+private fun DevInvalidProjectRow(project: PluginDevProject, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -138,11 +190,11 @@ private fun DevPluginRow(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            PluginIconContent(
-                icon = installed?.content?.icon,
+            AppIcon(
+                imageVector = FeatherIcons.Package,
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                iconSize = 24.dp,
-                shape = RoundedCornerShape(Radius.mdLarge)
+                modifier = Modifier.size(24.dp)
             )
         }
 
@@ -150,64 +202,23 @@ private fun DevPluginRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = project.displayName(languageTag),
+                text = project.dirName,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                McpPill(
-                    text = projectStatusText(project, installed),
-                    textColor = if (project.error != null) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    backgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                )
-                val meta = listOfNotNull(
-                    project.publisher?.takeIf { it.isNotBlank() },
-                    project.version.takeIf { it.isNotBlank() }?.let { "v$it" }
-                ).joinToString(" · ")
-                if (meta.isNotBlank()) {
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            val description = project.descriptionText(languageTag)
-            if (!description.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.semanticColors.subtleText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            Text(
+                text = stringResource(R.string.plugins_dev_invalid),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
         }
 
         Spacer(modifier = Modifier.width(Spacing.sm))
 
-        AppSwitch(
-            checked = installed?.record?.enabled == true,
-            onCheckedChange = onSetEnabled,
-            enabled = project.error == null && (installed == null || installed.status == PluginStatus.OK)
-        )
-
-        Spacer(modifier = Modifier.width(Spacing.xs))
-
-        Icon(
+        AppIcon(
             imageVector = FeatherIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.semanticColors.subtleText,
@@ -217,31 +228,20 @@ private fun DevPluginRow(
 }
 
 @Composable
-private fun projectStatusText(project: PluginDevProject, installed: InstalledPlugin?): String = when {
-    project.error == PluginErrorCode.THEME_DEV_UNSUPPORTED -> stringResource(R.string.plugin_theme_contribution_title)
-    project.error != null -> stringResource(R.string.plugins_dev_invalid)
-    installed != null -> stringResource(R.string.plugins_dev_installed, installed.record.version)
-    else -> stringResource(R.string.plugins_dev_not_installed)
-}
-
-@Composable
 internal fun PluginDevDetailSection(
-    project: PluginDevProject,
-    plugins: List<InstalledPlugin>,
-    devRootPath: String,
-    onInstall: () -> Unit
+    project: PluginDevProject
 ) {
     val languageTag = currentLanguageTag()
-    val installed = plugins.firstOrNull { it.id == project.pluginId }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(horizontal = Spacing.lg)
             .padding(top = Spacing.md, bottom = Spacing.xl)
     ) {
-        DevHeaderCard(project = project, installed = installed, languageTag = languageTag)
+        DevHeaderCard(project = project, installed = null, languageTag = languageTag)
 
         SettingsGroupHeader(text = stringResource(R.string.plugins_section_info))
         SettingsGroup {
@@ -263,31 +263,6 @@ internal fun PluginDevDetailSection(
                 trailing = { DevInfoValue(project.version.takeIf { it.isNotBlank() }?.let { "v$it" } ?: "—") }
             )
             SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Package,
-                title = stringResource(R.string.plugins_dev_detail_installed),
-                trailing = {
-                    DevInfoValue(
-                        installed?.record?.version?.let { "v$it" }
-                            ?: stringResource(R.string.plugins_dev_not_installed)
-                    )
-                }
-            )
-            if (installed != null) {
-                SettingsDivider()
-                SettingsRow(
-                    icon = FeatherIcons.Power,
-                    title = stringResource(R.string.plugins_dev_detail_status),
-                    trailing = {
-                        DevInfoValue(
-                            stringResource(
-                                if (installed.record.enabled) R.string.plugins_status_active
-                                else R.string.plugins_status_disabled
-                            )
-                        )
-                    }
-                )
-            }
         }
 
         if (project.error != null) {
@@ -301,27 +276,6 @@ internal fun PluginDevDetailSection(
                 modifier = Modifier.padding(top = Spacing.md, start = Spacing.xs, end = Spacing.xs)
             )
         }
-
-        Button(
-            onClick = onInstall,
-            enabled = project.error == null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = Spacing.lg)
-        ) {
-            Text(
-                stringResource(
-                    if (installed != null) R.string.plugins_dev_reload
-                    else R.string.plugins_dev_install
-                )
-            )
-        }
-        Text(
-            text = stringResource(R.string.plugins_dev_detail_hint, devRootPath),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = Spacing.sm, start = Spacing.xs, end = Spacing.xs)
-        )
     }
 }
 

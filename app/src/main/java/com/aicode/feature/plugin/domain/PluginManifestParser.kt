@@ -6,6 +6,7 @@ import com.aicode.feature.plugin.domain.manifest.MAX_LICENSE
 import com.aicode.feature.plugin.domain.manifest.MAX_NAME
 import com.aicode.feature.plugin.domain.manifest.ManifestMetadataParser
 import com.aicode.feature.plugin.domain.manifest.ManifestReaderContext
+import com.aicode.feature.plugin.domain.manifest.DEVELOPMENT_ID_PREFIX
 import com.aicode.feature.plugin.domain.manifest.PLUGIN_ID
 import com.aicode.feature.plugin.domain.manifest.RuntimeManifestParser
 import kotlinx.serialization.json.Json
@@ -22,7 +23,7 @@ sealed interface ManifestParseResult {
 }
 
 /**
- * `plugin.json` 的严格解析器：未知字段、未实现的贡献类型一律拒绝，不静默忽略。
+ * `plugin.json` 的解析器：已知字段严格校验，未知字段与未知贡献类型按前向兼容忽略。
  * 只做静态结构校验，不读取包内其他文件，也不执行任何代码。
  */
 object PluginManifestParser {
@@ -61,7 +62,7 @@ object PluginManifestParser {
 
         val needsRuntime = contributes != null && (
             contributes.tools.isNotEmpty() || contributes.hooks.isNotEmpty() ||
-                contributes.uiEntries.any { it.handler != null } ||
+                contributes.uiEntries.any { it.handler != null } || contributes.dashboards.isNotEmpty() ||
                 contributes.executionBackends.isNotEmpty() ||
                 contributes.workflows.isNotEmpty() ||
                 contributes.sessions.isNotEmpty()
@@ -87,6 +88,7 @@ object PluginManifestParser {
                 languageServers = contributes.languageServers,
                 workspaceTools = contributes.workspaceTools,
                 uiEntries = contributes.uiEntries,
+                dashboards = contributes.dashboards,
                 runtime = runtime,
                 tools = contributes.tools,
                 hooks = contributes.hooks,
@@ -108,8 +110,14 @@ object PluginManifestParser {
     const val MAX_PATH_LENGTH = 200
     const val MAX_PATH_DEPTH = 8
 
-    /** 插件 ID 同时用作安装目录名，读取已保存记录时也要用它拦住被篡改的值。 */
-    fun isValidPluginId(id: String): Boolean = PLUGIN_ID.matches(id)
+    /** 插件 ID 同时用作安装目录名，读取已保存记录时也要用它拦住被篡改的值。开发插件的记录带 [DEVELOPMENT_ID_PREFIX]。 */
+    fun isValidPluginId(id: String): Boolean = PLUGIN_ID.matches(id) || isDevelopmentPluginId(id)
+
+    /** 开发插件在宿主内的 ID：开发环境与已安装环境相互独立，同清单 ID 的两份插件并存。 */
+    fun developmentPluginId(manifestId: String): String = DEVELOPMENT_ID_PREFIX + manifestId
+
+    fun isDevelopmentPluginId(id: String): Boolean =
+        id.startsWith(DEVELOPMENT_ID_PREFIX) && PLUGIN_ID.matches(id.removePrefix(DEVELOPMENT_ID_PREFIX))
 
     /** 清单 `icon` 以 `.png` / `.webp` 结尾时按包内位图路径解析，其余值按内置图标名处理。 */
     fun isIconFilePath(value: String): Boolean {

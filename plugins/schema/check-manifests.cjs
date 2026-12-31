@@ -18,7 +18,7 @@ function validateManifest(manifest) {
     errors.push(`engines.pluginApi: ${range} does not include ${HOST_API_VERSION}`);
   }
   const contributes = manifest.contributes ?? {};
-  const needsRuntime = ['tools', 'hooks', 'executionBackends', 'workflows', 'sessions']
+  const needsRuntime = ['tools', 'hooks', 'executionBackends', 'workflows', 'sessions', 'dashboards']
     .some((key) => contributes[key]?.length > 0) || contributes.uiEntries?.some((entry) => entry.handler);
   if (needsRuntime && !manifest.runtime) errors.push('runtime: required by runtime contributions');
   if (Array.isArray(contributes.themes)) {
@@ -64,7 +64,7 @@ function checkFixtures() {
 }
 
 function main() {
-  const manifests = [path.join(root, 'template/plugin.json')];
+  const manifests = [path.join(root, 'create-aicode-plugin/template/plugin.json')];
   for (const entry of fs.readdirSync(path.join(root, 'samples'), { withFileTypes: true })) {
     const file = path.join(root, 'samples', entry.name, 'plugin.json');
     if (entry.isDirectory() && fs.existsSync(file)) manifests.push(file);

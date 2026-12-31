@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.BatchDeleteConfirmDialog
 import com.aicode.core.ui.FloatingSelectionBar
@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import com.aicode.R
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import com.aicode.core.ui.AppIcon
 
 /**
  * 提供商二级页：列表 + 空态提示。新增/编辑由顶栏「+」与点击触发 [ProviderEditorScreen]，左滑删除。
@@ -98,6 +99,7 @@ internal fun ProvidersSection(
     val allSelected = selection.selectedCount > 0 && selection.selectedCount == allKeys.size
 
     Box(modifier = Modifier.fillMaxSize()) {
+        val navBottom = rememberNavigationBarBottomInset()
         LazyColumn(
             state = lazyListState,
             modifier = Modifier
@@ -105,7 +107,7 @@ internal fun ProvidersSection(
                 .padding(horizontal = Spacing.lg),
             contentPadding = PaddingValues(
                 top = Spacing.sm,
-                bottom = if (selection.isActive) 88.dp else Spacing.xl
+                bottom = (if (selection.isActive) 88.dp else Spacing.xl) + navBottom
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -339,7 +341,7 @@ fun ProviderItem(
                 backgroundColor = statusColor.copy(alpha = 0.12f)
             )
             Spacer(Modifier.width(Spacing.xs))
-            Icon(
+            AppIcon(
                 imageVector = FeatherIcons.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.semanticColors.subtleText,

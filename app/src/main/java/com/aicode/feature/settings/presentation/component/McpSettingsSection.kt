@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.ui.BatchDeleteConfirmDialog
 import com.aicode.core.ui.FloatingSelectionBar
 import com.aicode.core.ui.ListSelectionState
@@ -60,6 +60,7 @@ import com.aicode.R
 import com.aicode.core.ui.LazyGroupItem
 import com.aicode.core.ui.ModelSearchField
 import com.aicode.core.ui.SettingsEmptyState
+import com.aicode.core.ui.AppIcon
 
 /**
  * MCP 二级页：与提供商/默认模型一致的 iOS 分组列表。
@@ -126,12 +127,13 @@ internal fun McpSection(
     val allSelected = selection.selectedCount > 0 && selection.selectedCount == visibleKeys.size
 
     Box(modifier = Modifier.fillMaxSize()) {
+        val navBottom = rememberNavigationBarBottomInset()
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = Spacing.lg,
                 end = Spacing.lg,
-                bottom = if (selection.isActive) 88.dp else Spacing.xl
+                bottom = (if (selection.isActive) 88.dp else Spacing.xl) + navBottom
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
@@ -158,7 +160,7 @@ internal fun McpSection(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                         ) {
-                            Icon(
+                            AppIcon(
                                 FeatherIcons.Search,
                                 contentDescription = null,
                                 modifier = Modifier.size(28.dp),
@@ -329,7 +331,7 @@ internal fun McpServerRow(
                         shape = RoundedCornerShape(8.dp)
                     )
             ) {
-                Icon(
+                AppIcon(
                     imageVector = FeatherIcons.Box,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -388,7 +390,7 @@ internal fun McpServerRow(
                 backgroundColor = statusBgColor
             )
             Spacer(modifier = Modifier.width(Spacing.xs))
-            Icon(
+            AppIcon(
                 imageVector = FeatherIcons.ChevronRight,
                 contentDescription = stringResource(R.string.mcp_details),
                 tint = MaterialTheme.semanticColors.subtleText,

@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +47,7 @@ import com.aicode.core.theme.Radius
 import com.aicode.core.ui.containerOsLogo
 import com.aicode.core.ui.SwipeToDeleteRow
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.feature.execution.domain.ContainerProfile
 import com.aicode.feature.execution.domain.ContainerRuntime
@@ -69,6 +69,7 @@ import com.aicode.core.ui.SettingsGroup
 import com.aicode.core.ui.SettingsGroupHeader
 import com.aicode.core.ui.SettingsRow
 import com.aicode.core.ui.settingsLightMode
+import com.aicode.core.ui.AppIcon
 
 /**
  * 容器镜像列表：空态（无容器且无插件后端）可一键恢复内置 Alpine；
@@ -123,13 +124,13 @@ internal fun ContainerProfileList(
         val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
             onReorder(from.index, to.index)
         }
+        val navBottom = rememberNavigationBarBottomInset()
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
-            contentPadding = PaddingValues(top = Spacing.sm),
+                .padding(horizontal = Spacing.lg),
+            contentPadding = PaddingValues(top = Spacing.sm, bottom = Spacing.xl + navBottom),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             if (profiles.isEmpty()) {
@@ -247,7 +248,7 @@ internal fun ContainerProfileList(
                                     },
                                     trailing = if (isActive) {
                                         {
-                                            Icon(
+                                            AppIcon(
                                                 imageVector = FeatherIcons.Check,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
@@ -321,7 +322,7 @@ private fun ContainerRow(
                 ) {
                     val osIcon = containerOsLogo(osId)
                     if (osIcon != null) {
-                        Icon(
+                        AppIcon(
                             painter = osIcon,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -330,7 +331,7 @@ private fun ContainerRow(
                                 .align(Alignment.Center)
                         )
                     } else {
-                        Icon(
+                        AppIcon(
                             imageVector = if (profile.mode == ExecutionMode.REMOTE_SSH) FeatherIcons.Server else FeatherIcons.HardDrive,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -394,7 +395,7 @@ private fun ContainerRow(
 
             // 编辑入口（所有容器）：行尾铅笔，点击进入编辑弹窗（行主体点击是切换）
             IconButton(onClick = onEdit) {
-                Icon(
+                AppIcon(
                     imageVector = FeatherIcons.Edit3,
                     contentDescription = stringResource(R.string.common_edit),
                     tint = MaterialTheme.semanticColors.subtleText,

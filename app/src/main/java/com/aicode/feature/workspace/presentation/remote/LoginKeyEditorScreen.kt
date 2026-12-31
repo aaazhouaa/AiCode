@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -55,6 +56,7 @@ import compose.icons.feathericons.Check
 import compose.icons.feathericons.Eye
 import compose.icons.feathericons.EyeOff
 import compose.icons.feathericons.Shield
+import com.aicode.core.ui.AppIcon
 
 /** 私钥内容隐藏时的掩码占位。 */
 private const val MASKED_KEY = "••••••••••••••••••••••••••••••••"
@@ -89,6 +91,7 @@ fun LoginKeyEditorScreen(
 
     Scaffold(
         containerColor = settingsPageBackground(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -105,7 +108,7 @@ fun LoginKeyEditorScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
+                        AppIcon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                     }
                 }
             )
@@ -116,6 +119,7 @@ fun LoginKeyEditorScreen(
                 .padding(paddingValues)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = Spacing.lg)
                 .padding(top = Spacing.md)
                 .imePadding(),
@@ -145,7 +149,7 @@ fun LoginKeyEditorScreen(
                 trailingIcon = {
                     val image = if (passphraseVisible) FeatherIcons.Eye else FeatherIcons.EyeOff
                     IconButton(onClick = { passphraseVisible = !passphraseVisible }) {
-                        Icon(image, stringResource(R.string.remote_toggle_password), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AppIcon(image, stringResource(R.string.remote_toggle_password), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
@@ -178,7 +182,7 @@ fun LoginKeyEditorScreen(
                         )
                         IconButton(onClick = { pemVisible = !pemVisible }) {
                             val image = if (pemVisible) FeatherIcons.Eye else FeatherIcons.EyeOff
-                            Icon(image, stringResource(R.string.ssh_login_key_toggle_content), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AppIcon(image, stringResource(R.string.ssh_login_key_toggle_content), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Surface(
@@ -209,7 +213,7 @@ fun LoginKeyEditorScreen(
                     .height(44.dp),
                 shape = RoundedCornerShape(Radius.mdLarge)
             ) {
-                Icon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                AppIcon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(Spacing.sm))
                 Text(
                     stringResource(R.string.common_save),

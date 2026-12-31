@@ -1,38 +1,45 @@
 # CLAUDE.md
 
-本仓库的 AI 协作规则（Claude Code、AiCode 等 AI 编程助手均读取本文件），优先级高于默认通用规则。
+<!-- 只放每次会话通用的规则与索引，控制在 80 行内。模块细则和多步流程放 docs/agent/，在索引表登记。已由脚本或 CI 检查的内容不在这里重复细节。 -->
 
 ## 基本约定
 
-- **永远使用中文回复。**
-- 文件读写用已有的文件工具，不用 `cat` / `sed` / `echo >` 代替。
-- Android 应用：Kotlin + Compose + Hilt + Coroutines/Flow，模块 `:app` / `:terminal-emulator` / `:terminal-view`。
-- **按功能归属放代码**：页面入口负责导航、生命周期和状态接线；独立页面、弹层和渲染逻辑放在对应功能组件；业务状态和操作由对应功能持有，同一状态只保留一个所有者。修改超过 1,500 行的源码时，代码审查要确认新增逻辑确实属于该文件，否则优先放入对应功能文件。行数仅作审查提醒，不作 CI 门槛，不按行数机械拆分。
-- **变体扩展走注册表，枢纽文件冻结**：新增工具、消息卡片、设置分区、Provider 字段、插件清单贡献类型、Hook 事件、App 初始化步骤、Run 关注点等「变体」时，优先新增独立文件并在对应注册表登记，不要往 `AIAgentViewModel`、`SettingsViewModel`、`AgentRunManager`、`PluginHookDispatcher` 等枢纽文件加分支或状态；确需改动枢纽时，代码审查要确认新逻辑确实属于该文件。
-- **优先使用项目自定义组件（硬规则）**：
-  - **输入框**：优先使用 `core/ui/AppTextField.kt`（及其配套配色 `appTextFieldColors()`、弹窗专用 `dialogTextFieldColors()`），禁止在业务页面无故裸写带有长下划线的原生 `TextField`，禁止在各模块私自重复包装 OutlinedTextField。
-  - **开关**：一律使用 `core/ui/AppSwitch.kt`，禁止使用原生 M3 `Switch`。
-  - **模态底栏**：一律使用 `core/ui/AdaptiveModalBottomSheet.kt`（已集成平板自适应与 fling fix），禁止直接调用原生 `ModalBottomSheet`；长表单容器外层注意追加 `.imePadding()` 避让软键盘。
-  - **分组卡片与列表行**：设置与表单页面优先复用 `core/ui/SettingsGroupComponents.kt` 中的 `SettingsGroup`、`SettingsRow`、`SettingsDivider`、`SettingsGroupHeader`，保持统一卡片与层级质感。
-  - **左滑删除**：一律使用 `core/ui/SwipeToDeleteRow.kt`。
-  - **右侧抽屉**：一律使用 `core/ui/EndModalDrawer.kt`（跟手拖拽、打开后始终可拖拽关闭），禁止用原生 `ModalNavigationDrawer` 自拼右侧抽屉。
-  - **主题与设计规范**：严格遵循 `core/theme/AIEditorTheme.kt` 的 `Spacing`、`Radius`（含 `Radius.mdLarge = 12.dp`）与 `MaterialTheme.semanticColors`，禁止随意硬编码非标魔数与色彩。
+- 永远用中文回复。改文件用文件工具，不要用 `cat`、`sed`、`echo >`。
+- 项目用 Kotlin + Compose + Hilt + Coroutines/Flow，模块有 `:app`、`:terminal-emulator`、`:terminal-view`。
+- 页面入口只放导航、生命周期和状态接线；独立页面、弹层和渲染放对应功能组件。同一个状态只在一个地方持有。
+- 文件超过 1,500 行时，新增逻辑先确认该不该放这里，但不为了凑行数硬拆。
+- 新增工具、消息卡片、设置分区、Provider 字段、插件贡献、Hook 事件时，新建文件并在注册表登记。不要往 `AIAgentViewModel`、`SettingsViewModel`、`AgentRunManager`、`PluginHookDispatcher` 里加分支。
+- `targetSdk` 锁定 28（`minSdk` 26），不要升级。原因见 `app/build.gradle.kts` 的 `defaultConfig` 注释。
+
+UI 组件一律用项目封装好的，都在 `app/src/main/java/com/aicode/core/ui/`：
+
+| 用途 | 用这个 | 不要用 |
+| --- | --- | --- |
+| 输入框 | `AppTextField.kt`（配色 `appTextFieldColors()` / `dialogTextFieldColors()`） | 原生 `TextField`、自包 `OutlinedTextField` |
+| 开关 | `AppSwitch.kt` | M3 `Switch` |
+| 模态底栏 | `AdaptiveModalBottomSheet.kt`（长表单加 `.imePadding()`） | `ModalBottomSheet` |
+| 分组卡片和列表行 | `SettingsGroupComponents.kt` 里的 `SettingsGroup` / `SettingsRow` | 自拼卡片 |
+| 左滑删除 | `SwipeToDeleteRow.kt` | 自己实现 |
+| 右侧抽屉 | `EndModalDrawer.kt` | `ModalNavigationDrawer` |
+
+颜色和尺寸用 `core/theme/AIEditorTheme.kt` 的 `Spacing`、`Radius` 和 `MaterialTheme.semanticColors`，不要写死数值。
 
 ## 构建与验证
 
-**改完编译型代码（`.kt` / `.gradle.kts` / `AndroidManifest.xml`）→ 先跑单元测试确认逻辑。构建 APK（debug / release）必须由用户明确要求后才执行，不得作为改完代码后的默认收尾动作；出包构建本身即完整的编译验证，不再单独跑冒烟编译。`git push` 前必跑单元测试，并跑 `check_migrations.py` 迁移对账。** 只改文档 / 资源文案 / 纯 `.md` 时这些都跳过；插件 TS / Vue / 宿主页面 SDK 改动按下方插件条目单独验证。
+**改完编译型代码（`.kt` / `.gradle.kts` / `AndroidManifest.xml`）→ 先跑单元测试确认逻辑。构建 APK（debug / release）必须由用户明确要求后才执行，不得作为改完代码后的默认收尾动作；出包构建本身即完整的编译验证，不再单独跑冒烟编译。`git push` 前必跑单元测试，并跑 `python3 scripts/check_all.py`（迁移、插件对账等脚本检查一次跑完）。** 只改文档 / 资源文案 / 纯 `.md` 时这些都跳过；插件 TS / Vue / 宿主页面 SDK 改动按下方插件条目单独验证。
 
 | 用途 | 命令 |
 | --- | --- |
 | 日常验证（修改后先跑） | `./gradlew :app:testArmsoloDebugUnitTest` |
 | 出 debug 包（**用户明确要求后**） | `./gradlew :app:assembleArmsoloDebug` |
 | 出 release 包 / 发版 APK 、AAB（**用户明确要求后**） | `./gradlew assembleRelease` / `./gradlew bundleRelease` |
-| 推送前迁移对账 | `python3 scripts/check_migrations.py`（或 `./gradlew checkMigrations`） |
+| 推送前脚本检查（含迁移、插件对账） | `python3 scripts/check_all.py`（或 `./gradlew checkMigrations`） |
 
-- **分层边界由单测守护**：`app/src/test/java/com/aicode/ArchitectureRulesTest.kt` 随推送前单测运行，扫描源码逐行匹配执行七条规则：`core` 不依赖 `feature`、`agent` 不依赖 `plugin`、`execution` 不依赖其他 feature、`domain` / `data` / `runtime` 不引用任何 `presentation`（这四条零容忍；Hilt 模块与注释中的引用不计）、`presentation` 与 `domain` 不触碰 data 层实现细节（任意 feature 的 `data.local` / `data.remote`）也不绕过端口直接引用其他 feature 的 `data`、feature 之间不互相引用对方的 `presentation`（后三条是棘轮基线：新增违规直接失败并打印违规行，存量修完后把基线下调到当前值）。自家 `data.repository` 门面允许被 `presentation` / `domain` 引用。新增跨层依赖时先想端口：由使用方定义接口、提供方实现并 Hilt 绑定（参考 `agent/domain/session/ChatObservationEvents` + `plugin/runtime/PluginObservationModule`、`starprompt/domain/AgentBusySource` + `agent/di/StarPromptPortsModule`）。
+不要直接跑 `assembleDebug`、`test`、`build` 这类聚合任务，它们会跨全部 buildType 全跑，耗时极长。
+
+## 构建协作
 
 - **插件 SDK / 示例 / 页面资源改动**：`npm --prefix plugins run typecheck:plugins`；改宿主 `PluginRuntimeManager` 的 `host.*` 分支时必跑 `npm --prefix plugins run check:host-methods`（对账 `plugins/sdk/types/host.d.ts` 的 `HostMethodMap`，漏改直接报错）；改 `PluginWebBridge` / `PluginOverlayBridge` 的 `dispatch` 分支或 `app/src/main/assets/plugin-ui/aicode.js` 时必跑 `npm --prefix plugins run check:page-bridge`（两边方法名必须一一对应，否则运行期 `METHOD_UNKNOWN`）；改 `plugin.json` 字段或 `PluginManifestParser` 时必跑 `npm --prefix plugins run check:manifests`（按 `plugins/schema/plugin.schema.json` 校验仓库内全部清单）；改 `plugins/samples` 的 TS 或页面源码后跑 `npm --prefix plugins run build:plugins` 验证构建（`dist/` 与 `pages/` 是生成产物，不提交）；改插件 API 后必须同步改 `plugins/sdk`（`src/index.ts`、`types/aicode.d.ts`、`types/aicode-vue.d.ts`、`types/host.d.ts`），需要发布时再跑 `npm --prefix plugins run build:sdk`；改 `app/src/main/assets/plugin-ui/aicode.js` 后跑 `node scripts/test-plugin-sdk.cjs`。纯文档 / Markdown 跳过。
-- **别用聚合任务做日常验证**：`assembleDebug` / `assembleRelease` / `test` / `build` 都会跨全部 buildType 全跑，耗时极长。
 - **构建期间不要清理或并发**：同一工作区的 `app/build` 与 Gradle / KSP 缓存是所有会话共享的，构建进行中禁止执行 `./gradlew clean`、手动删除 `app/build` 下的目录或终止其它会话的 Gradle / Kotlin 进程——会清空产物、打断其它会话的构建并损坏增量状态。启动构建前先 `pgrep -af "GradleWrapperMain|GradleDaemon"` 确认没有其它构建在跑。
 - **构建配置以本地环境为准**：项目里的任何构建配置（NDK / build-tools / compileSdk / SDK 路径等）与当前执行环境实际安装的版本不一致时，按本地已有版本调整项目配置（例如 `ndkVersion = "29.0.14206865"`、`buildToolsVersion = "36.0.0"`），不要反过来下载或安装与本地不同的版本；每处调整加注释写明本机实际版本与原因，并在回复中列出改动。
 - **构建状态异常时按变体最小清理**：先 `./gradlew --stop`；仍不行只删对应变体目录 `app/build/tmp/kotlin-classes/<variant>`、`app/build/kotlin/compile<Variant>Kotlin`、`app/build/kspCaches/<variant>`，不要用 `clean`，保留其它变体与缓存。
@@ -41,37 +48,29 @@
 - release 签名凭据读 `app/keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）；本地通常不存放签名文件，CI 从 GitHub secret 还原到 `app/aicode.jks`。
 - **`targetSdk` 锁定 28**（`minSdk = 26`）：升级前必须先解决两件事——外部工作区目前用 File API 直读 `/storage/emulated/0`（29+ 需改走 `MANAGE_EXTERNAL_STORAGE`），以及 `TerminalKeepaliveService` 的 `dataSync` 前台服务在 35+ 有 6 小时/24 小时累计上限（需换 `specialUse`）。PRoot 已改由 jniLibs 装到 `nativeLibraryDir`，W^X 不再挡容器启动。代价是不能上 Google Play。
 
-## 架构地图
+## 规则速查
 
-feature-based 分层 + DDD。入口 `AIEditorApp` 初始化日志 / 保活、MCP、插件工具与 hooks（`PluginToolManager` / `PluginHookDispatcher`）、配置热加载监听，并常驻进程级 `AgentRunManager`（Activity 回收后任务继续）。
+- 跨层、跨 feature 依赖通过 domain 端口加 Hilt 绑定。边界由 `ArchitectureRulesTest` 随单测检查，细节见 `docs/agent/architecture.md`。
+- 已发布的迁移文件不要改，迁移编号保持连续并同步 `SCHEMA_VERSION`。改 schema 前先读 `docs/agent/database.md`。
+- 界面文案同时写进 `values/strings.xml` 和 `values-en/strings.xml`，用 `stringResource` 引用，不要在 `.kt` 里写中文。
+- 改工具签名或 agent 行为时核对 `app/src/main/assets/prompts/`：只写行为规则，参数细节以 schema 为准、接口细节查文档，不往提示词堆功能说明（细则见 `docs/agent/assets-sync.md`）。改功能或 UI，同步改 `docs-site/docs/`。
+- 改插件清单、`host.*`、hook 或页面桥，必须同步 SDK 和文档。细则见 `docs/agent/plugins.md`。
+- 内置供应商只改 `data/providers.json`，不要改 `assets/` 下的快照。`container-images.json` 和 `plugin-packages/*.zip` 由脚本生成，不要手改。
 
-- **`core/`**：跨 feature 基础设施，**不得 import 任何 `feature/`**（`ArchitectureRulesTest` 守护）—— `db/`（含 `MigrationLoader.kt`）、`net/`（`AppProxy` 全局代理及其模型 `ProxyConfig` / `ProxyType` / `ProviderProxyLookup` 接口）、`datastore/`（`preferencesCorruptionHandler` 统一兜底 DataStore 损坏）、`security/`（`KeystoreCipher`：AES-256-GCM + Android Keystore）、`theme/`、`ui/`（含设置分组组件 `SettingsGroupComponents.kt`、`SettingsEmptyState.kt`、`SectionHeader.kt`、`OpenUrl.kt`、`PluginPageIcons.kt`，Markdown 渲染链 `MarkdownContent.kt` 及其预处理 / 公式图片 / 图片加载支持、`McpPill`、`formatTokenCount`）、`workspace/`（`FileAccessProvider` / `Workspace` / `WorkspaceRef` 文件访问与工作区纯抽象）、`plugin/`（插件 UI 贡献契约 `PluginUiEntry` / `PluginUiSlots` / `PluginPage` / `LocalizedText` 与槽位动作契约 `PluginEntryContext` / `PluginTextEdit` / `PluginUiActionResult`，由 plugin 产出、各 feature 消费）、`util/`（含 `FileLogger`、`shellQuote`）。
-- **`feature/`**（`app/src/main/java/com/aicode/feature/`）：
-  - `execution`：执行内核，**对其他 feature 零依赖** —— 执行后端（本地 PRoot `LinuxContainerEngine` / 远程 SSH `RemoteSshConnection` + `RemoteSshEngine`）、容器安装与镜像目录、端口转发、终端会话契约 `TerminalSessionProvider` 与标签模型、容器路径工具（`PathHomeResolver` / `WorkspacePathMapper` / `ProjectAicodeRoot`）；周边能力全部经端口注入：`BackendTerminalSessions` / `BackendFileAccesses` / `ActiveWorkspacePathSource`（terminal / workspace 侧 `di/` 绑定）、`HomeResolver`、`RemoteConnectionSource`、`SshTuning`、`SshCredentialSource`、`BackendSwitchListener`；执行契约（`ExecutionMode` / `ExecutionModeHolder` / `DownloadedImageRecord` / `RemoteWorkspaceRoot`，以及 `ContainerSettings` / `ExecutionModeStore` 接口）在 `domain/`，DataStore 实现在 `data/`、经 `di/ExecutionDataModule` 绑定，其他 feature 只依赖接口与 domain 类型。
-  - `agent`：AI agent 核心 —— 提示词、工具注册与权限、MCP、provider 适配（`data/remote/` 下 `anthropic` / `openai` / `gemini` 的 API 与 DTO；`data/provider/` 下的三个 Adapter、Responses / WebSocket 传输、请求载荷、流式累积与 `ProviderInstanceFactory`）、provider 领域模型（`domain/provider/model/`，含 `ModelTestResult`）、UI 消息模型（`domain/model/` 的 `AgentUIMessage` / `AgentAttachment` / `MessageRole`）、`AIProvider` 接口与 `ProviderFactory` / `ModelMetadataSource` 端口、`ProviderKeyRotator`（`domain/provider/`；主对话 / 压缩轮 / 视觉工具 / 插件模型句柄都经 `ProviderFactory` 装配实例，domain 不再对具体 Adapter 做类型判断）、`AIProviderRepository`（`domain/repository/`）与模型设置仓储（`data/repository/`：默认 / 压缩 / 标题 / 视觉 / 图像生成 / 子代理档位 / 推理强度）；Room 持久化一律经 `domain/repository/` 的 `ChatSessionRepository` / `MessageRepository` / `CheckpointRepository` / `TodoRepository` / `LlmCallRecordRepository` 端口（`data/repository/Room*` 实现，`agent/di/AgentRepositoryModule` 绑定），domain 与 presentation 不持有 DAO / Entity，持久化消息以 `AgentMessageRecord` 承载，图像生成经 `ImageGenerationPort`（实现在 `data/provider/ImageGenerationClient`）；会话 / 检查点 / 技能 / 子代理。**不依赖 `plugin`**：hooks 经 `domain/hook/AgentHookDispatcher`，外部会话经 `domain/session/external/ExternalSessionPort` / `ExternalSessionWatch`，聊天显示经 `domain/session/ChatDisplayPort`，会话事件经 `domain/session/ChatObservationEvents` 发布，技能 / 子代理 / 斜杠命令 / MCP 贡献经 agent 定义的贡献接口——实现在 plugin 侧并 Hilt 绑定；运行参数（超时 / 重试 / 压缩阈值 / goal 预算 / 子代理上限）、通知与声音开关、工具安全开关经 `domain/preferences/` 的 `AgentRuntimeSettings` / `AgentNotificationPreferences` / `ToolSafetyPreferences` 端口读取——由 settings 仓储实现并绑定，agent 不直接引用 `settings.data` 的配置仓储。工作流 `StatefulAgentWorkflow` 由 `WorkflowModelResolver` / `RunCompactor` / `ToolCallPipeline` / `LlmRequestPipeline` 协作；运行态 `presentation/run/AgentRunManager` 由 `RunNotifier` / `RequestQueue` / `RunStreamState` / `RunContextResolver` 等协作，`AIAgentViewModel` 的会话 / 附件 / 输入 / 历史接线在 `presentation/{session,input,history}` 协调器，`@` 提及状态机在 `presentation/input/MentionController`；聊天面板 `component/AIChatPanel` 只保留入口与编排，状态收口在 `ChatPanelState`，弹层 / 附件选择 / 列表 / 悬浮输入层分在 `ChatOverlays` / `AttachmentPickers` / `ChatMessageList` / `ChatFloatingLayer`。
-  - `terminal`：终端与会话。本地模式 Termux 组件（命令经 execution 的本地 PRoot 后端执行）；远程模式 sshj（`RemoteTerminalSessionManager`）；终端配置模型 `domain/model/TerminalSettings`；保活开关经 `domain/KeepalivePreferences` 端口读取（settings 实现），agent 的运行保活共用；前台保活 Service / Worker 在 `service/`。
-  - `workspace`：工作区与 DocumentsProvider，远程走 SFTP / FTP 同步（`RemoteSftpFileAccess`、`SftpSyncClient` / `FtpSyncClient`）；文件变更监听 `watch/`（`FileChangeHub` / `RemoteFileWatchHub`）；工作区契约 `domain/repository/WorkspaceRepository`（实现 `data/repository/WorkspaceRepositoryImpl`，其他 feature 只依赖接口），插件注册工作区与凭据注入分别经 `domain/PluginWorkspaceSource` / `domain/CredentialInjectSettings` 端口由 plugin / credentials 实现，移除外部工作区时是否删会话经 `domain/WorkspaceRemovalSettings` 读取（settings 实现）；浏览器工具的工作区绑定状态 `BrowserWorkspaceState` / `BrowserWorkspaceToken` 在 `core/workspace/model`。
-  - `editor`：sora-editor 编辑器。`git`：Git 操作。`settings`：provider / 模型 / 代理、日志、保活、存储、Token 统计等设置（`domain/model/` 放 `StartupSessionMode` / `AppThemeMode` 等纯类型）；配置仓储对外实现 agent / terminal / workspace 定义的只读端口（`AgentRuntimeSettings` / `ModelMetadataSource` / `AgentNotificationPreferences` / `ToolSafetyPreferences` / `KeepalivePreferences` / `WorkspaceRemovalSettings`），经 `di/SettingsPortsModule` 与 `ModelMetadataSourceModule` 绑定；设置页固定分组 `general / ai / environment / permissions / data / help`，也是经端口挂载的外部页面入口——插件设置 UI 经 `settings/plugin/PluginSettingsContribution`（实现在 plugin），会话管理 / 会话详情页经 `settings/plugin/SessionManagementContribution`（页面与实现在 `agent/presentation/sessionmgmt`），settings 不直接依赖 `plugin.presentation` 或 `agent.presentation`；Token 统计、日志、存储扫描读 agent 数据一律经 agent 的 domain 仓储接口。
-  - `backup`：备份恢复与加密（插件可扩展备份数据项）。`credentials`：凭据管理与注入容器。
-  - `plugin`：插件系统（预览）—— 安装 / 启停与贡献聚合（`domain/PluginManager`）、插件商店索引（`data/index/`）、容器内插件子进程与 JSON-RPC（`runtime/PluginRuntimeManager`）、WebView 页面与宿主桥（`presentation/PluginWebBridge`）、系统浮层（`overlay/`）。
-  - `browser`：内置多标签 WebView 浏览器面板；AI 自动化工具在 `feature/agent/domain/tool/browser/`（`BrowserManager` / `BrowserTool`）。
-  - `onboarding`：新手聚焦引导（`OnboardingCoordinator` / `OnboardingStateHolder` / `SpotlightOverlay`）。
-  - `agreement`：首次启动用户协议确认（`AgreementGate` / `AgreementRepository`）。
-  - `starprompt`：求 Star 弹窗（`StarPromptCoordinator`），经 `domain/AgentBusySource` 端口读取 agent 忙闲（agent 侧 `AgentRunBusySource` 实现并在 `agent/di` 绑定）。
-- **工具类目**：`feature/agent/domain/tool/` 按能力分目录 —— `file` / `editor` / `explorer` / `container` / `search` / `browser` / `goal` / `memory` / `mode` / `question` / `shizuku` / `skill` / `subagent` / `todo` / `mcp`；各工具经 `ToolRegistry` 注册，执行权限由 `ToolPermissionManager` 与 `ToolPermissionPolicyEngine` 管控。
-- **远程 SSH 链路**（均在 `feature/execution/domain/`）：`RemoteSshConnection`（共享 sshj client）+ `RemoteSshEngine`（执行命令）+ `PortForwardManager`（服务器端口映射到手机 `127.0.0.1`）；文件经 workspace 的 `RemoteSftpFileAccess`、终端经 terminal 的 `RemoteTerminalSessionManager`，两者由各 feature 侧 DI 绑定到 execution 的 `BackendFileAccesses` / `BackendTerminalSessions` 端口。
-- **MCP**：`feature/agent/domain/mcp/`，支持本地 stdio 与远程 HTTP server，动态注册其工具。**DI**：Hilt，各 feature 自带 DI 模块。
-- **站点与文档**：`docs-site/` 为 VitePress 文档站（`npm --prefix docs-site run build`，构建同时导出 AI 文档）；`website/` 为 Vue 3 + Vite 官网（`npm --prefix website run build`，中英双语预渲染；改动跑 `npm --prefix website test`）。两者与 Android 构建相互独立。
+## 索引
 
-### 插件系统（预览）
+做下面这些事之前，先读对应文档：
 
-- **安装与清单**：`PluginManager` 校验 `.zip` 与 `plugin.json`，包 / 数据装在容器 `~/.aicode/plugins`，安装记录在宿主 `filesDir/plugin-registry.json`；字段以 `PluginManifest.kt` 为准，`PluginApi.VERSION`（当前 1.1.0）不兼容直接拒绝。**改插件 API 必须同步改 `plugins/sdk` 与页面 SDK（`app/src/main/assets/plugin-ui/aicode.js` / `aicode-ui-vue.js`）。** 插件贡献包括技能、子代理、工作区工具、槽位页面（`uiEntries`）、AI 工具、hooks、MCP、OpenAI 兼容提供商、外部会话源（`sessionSources`）、Shizuku、系统浮层、备份扩展、模型句柄与配置页。
-- **运行时**：`PluginRuntimeManager` 在本地容器内以子进程运行 `runtime.entry`（JavaScript / Python），工具与 hooks 通过 JSON-RPC 调宿主；`PluginToolManager` 把生效插件的工具注册进 `ToolRegistry`，`PluginHookDispatcher` 派发 `app.started`、工具前后、HTTP、审批与备份等 hooks。
-- **商店标签（分类）**：`PluginTags`（`data/index/PluginIndexModels.kt`）固定 9 类 —— `provider` / `tool` / `skill` / `agent` / `mcp` / `ui` / `integration` / `editor` / `other`；每个插件最多 4 个且不可重复；增删分类必须同步 `PluginIndexParser`、`plugin-index/schema/index.schema.json` 与索引 README。
-- **页面与浮层**：插件页面是 WebView HTML，经 `presentation/PluginWebBridge` 与 `assets/plugin-ui/aicode.js`（Vue 组件库 `aicode-ui-vue.js`）访问宿主能力；`overlay/` 管理可拖拽 / 吸附的系统浮层。SSH 模式下插件仍只在手机端运行；插件进程与 Bash 同级，宿主路径限制见 `PluginHostPaths`。
-- **仓库目录**：`plugins/`（共享 SDK、示例 `samples/`、独立模板 `template/` 与 TypeScript 构建脚本，`npm --prefix plugins run build:plugins`）随主仓库提交；`plugin-index/`、`plugin-official/`、`plugin-packages/` 被 `.gitignore` 忽略，分别是独立索引仓库、官方插件源码与 `scripts/package-plugins.py` 生成的打包产物，不要提交进主仓库。
+| 要做什么 | 先读 |
+| --- | --- |
+| 跨模块改动、不确定代码放哪 | `docs/agent/architecture.md` |
+| 改插件接口、hook、清单或 `plugins/` 代码 | `docs/agent/plugins.md` |
+| 改数据库表结构或迁移 | `docs/agent/database.md` |
+| 写用户文档、改提示词或预设数据 | `docs/agent/assets-sync.md` |
+| 合并 PR、评估 Issue | `docs/agent/pr-and-issue.md` |
+| 发版、打 Tag、hotfix、release 打包 | `docs/agent/release.md` |
 
-### 数据库与迁移
+## 数据库与迁移
 
 Room（`feature/agent/data/local/database/AgentDatabase.kt` + 各 DAO），迁移分两套，**一个版本只能二选一**：
 

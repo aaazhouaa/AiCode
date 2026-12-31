@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -13,7 +15,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -53,6 +54,7 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.Check
 import kotlin.math.roundToInt
+import com.aicode.core.ui.AppIcon
 
 /**
  * 独立的编辑器设置页：字体大小、代码提示、自动换行、显示开关、快捷功能栏与配色主题。
@@ -98,6 +100,7 @@ private fun EditorSettingsRootScreen(
 
     Scaffold(
         containerColor = settingsPageBackground(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.editor_settings)) },
@@ -107,7 +110,7 @@ private fun EditorSettingsRootScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(
+                        AppIcon(
                             FeatherIcons.ArrowLeft,
                             contentDescription = stringResource(R.string.common_back)
                         )
@@ -121,6 +124,7 @@ private fun EditorSettingsRootScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = Spacing.lg)
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
@@ -254,7 +258,7 @@ private fun SwitchRow(
 
 @Composable
 private fun SelectedMark() {
-    Icon(
+    AppIcon(
         imageVector = FeatherIcons.Check,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.primary,

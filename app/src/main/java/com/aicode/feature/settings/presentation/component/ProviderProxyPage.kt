@@ -1,8 +1,8 @@
 package com.aicode.feature.settings.presentation.component
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -19,6 +19,7 @@ import compose.icons.feathericons.ArrowLeft
 import androidx.compose.ui.res.stringResource
 import com.aicode.R
 import com.aicode.core.ui.settingsPageBackground
+import com.aicode.core.ui.AppIcon
 
 /** 提供商类型选择底部弹窗，样式与主题选择弹窗一致。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,6 +38,7 @@ internal fun ProviderProxyPage(
 ) {
     Scaffold(
         containerColor = settingsPageBackground(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.proxy_title)) },
@@ -46,7 +48,7 @@ internal fun ProviderProxyPage(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
+                        AppIcon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                     }
                 }
             )

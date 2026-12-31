@@ -1,5 +1,11 @@
 package com.aicode.feature.agent.presentation.component
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,8 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
@@ -34,6 +41,7 @@ import com.aicode.feature.agent.domain.provider.model.CardPadding
 import com.aicode.feature.agent.domain.provider.model.ColumnElement
 import com.aicode.feature.agent.domain.provider.model.ColumnSetElement
 import com.aicode.feature.agent.domain.provider.model.ContainerElement
+import com.aicode.feature.agent.domain.provider.model.ContainerStyle
 import com.aicode.feature.agent.domain.provider.model.DividerElement
 import com.aicode.feature.agent.domain.provider.model.FactSetElement
 import com.aicode.feature.agent.domain.provider.model.FlowRowElement
@@ -61,6 +69,7 @@ import com.aicode.feature.agent.domain.provider.model.MarkdownBlockElement
 import compose.icons.feathericons.ChevronDown
 import compose.icons.feathericons.ChevronUp
 import compose.icons.FeatherIcons
+import com.aicode.core.ui.AppIcon
 
 /**
  * Adaptive Card 原生 Compose 渲染主入口。
@@ -89,7 +98,7 @@ fun AdaptiveCardView(
                 Row(
                     modifier = modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                    horizontalArrangement = Arrangement.spacedBy(card.gapDp?.dp ?: Spacing.md)
                 ) {
                     card.body.take(3).forEach { element ->
                         Box(modifier = Modifier.weight(1f)) {
@@ -102,7 +111,7 @@ fun AdaptiveCardView(
             // ── 展开态视图 ──
             Column(
                 modifier = modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(card.gapDp?.dp ?: Spacing.sm)
             ) {
                 card.body.forEach { element ->
                     RenderElement(element, isCompact = false, onAction = onAction, onRefresh = onRefresh)
@@ -165,12 +174,13 @@ private fun RenderCard(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(element.expandedDefault) }
+    val (styleBg, _) = resolveContainerColors(element.style)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .applyMargin(element.margin),
         shape = RoundedCornerShape(Radius.mdLarge),
-        color = MaterialTheme.semanticColors.cardSurface,
+        color = if (element.style == ContainerStyle.DEFAULT) MaterialTheme.semanticColors.cardSurface else styleBg,
         tonalElevation = 1.dp
     ) {
         Column(
@@ -194,7 +204,7 @@ private fun RenderCard(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
-                        Icon(
+                        AppIcon(
                             imageVector = if (expanded) FeatherIcons.ChevronUp else FeatherIcons.ChevronDown,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -220,6 +230,35 @@ private fun RenderCard(
                         RenderElement(child, isCompact, onAction, onRefresh)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** 卡片里打开链接与复制到剪贴板的副作用；`Submit` 由调用方按自身的提交状态分发。 */
+@Composable
+fun rememberCardSideEffectHandler(): (AdaptiveCardAction) -> Unit {
+    val context = LocalContext.current
+    return remember(context) {
+        { action ->
+            when (action) {
+                is AdaptiveCardAction.OpenUrl -> {
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(action.url)).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                        context.startActivity(intent)
+                    }.onFailure {
+                        Toast.makeText(context, context.getString(R.string.common_open_link_failed), Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is AdaptiveCardAction.CopyToClipboard -> {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clip = ClipData.newPlainText(action.title, action.value)
+                    clipboard?.setPrimaryClip(clip)
+                    Toast.makeText(context, context.getString(R.string.common_copied_with_title, action.title), Toast.LENGTH_SHORT).show()
+                }
+                is AdaptiveCardAction.Submit -> Unit
             }
         }
     }

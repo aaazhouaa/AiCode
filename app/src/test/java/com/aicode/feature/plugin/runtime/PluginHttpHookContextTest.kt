@@ -7,7 +7,7 @@ import com.aicode.feature.plugin.data.PluginRecord
 import com.aicode.feature.plugin.domain.InstalledPlugin
 import com.aicode.feature.plugin.domain.PluginContent
 import com.aicode.feature.plugin.domain.PluginHook
-import com.aicode.feature.plugin.domain.PluginHookEvents
+import com.aicode.feature.plugin.domain.HookEventSpec
 import com.aicode.feature.plugin.domain.PluginHookModes
 import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.plugin.domain.PluginManifest
@@ -58,7 +58,8 @@ class PluginHttpHookContextTest {
         manager,
         runtime,
         foreground,
-        mockk<PluginChatDisplayPermissionRepository>(relaxed = true)
+        mockk<PluginChatDisplayPermissionRepository>(relaxed = true),
+        ExternalSessionStore()
     )
 
     private val runtimeRef = PluginRuntime(
@@ -71,7 +72,7 @@ class PluginHttpHookContextTest {
     private val hook = PluginHook(
         pluginId = PLUGIN_ID,
         localId = "http",
-        event = PluginHookEvents.AGENT_HTTP_BEFORE,
+        event = HookEventSpec.AGENT_HTTP_BEFORE.event,
         handler = "hooks.http",
         runtime = runtimeRef,
         mode = PluginHookModes.TRANSFORM

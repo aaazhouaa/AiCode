@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,6 +44,7 @@ import compose.icons.feathericons.FileText
 import compose.icons.feathericons.X
 import com.aicode.core.ui.ModelSearchField
 import com.aicode.core.ui.settingsPageBackground
+import com.aicode.core.ui.AppIcon
 
 /**
  * 诊断工作台式日志页：
@@ -62,7 +62,7 @@ internal fun LogViewerSection(
     onDeleteFile: (String) -> Unit,
     onSelectLevelFilter: (LogLevelFilter) -> Unit,
     onSelectTagFilter: (String?) -> Unit,
-    onClearMcpFilter: () -> Unit,
+    onClearSourceFilter: () -> Unit,
     onLoadEarlier: () -> Unit,
     onLoadAiDetail: (Int) -> Unit,
     onRefresh: () -> Unit
@@ -170,7 +170,7 @@ internal fun LogViewerSection(
                                 onClick = { query = "" },
                                 modifier = Modifier.size(28.dp)
                             ) {
-                                Icon(
+                                AppIcon(
                                     FeatherIcons.X,
                                     contentDescription = stringResource(R.string.common_clear),
                                     tint = MaterialTheme.semanticColors.subtleText,
@@ -204,8 +204,8 @@ internal fun LogViewerSection(
                     LogSourceTab.APP -> AppFilterChipsRow(
                         levelFilter = state.levelFilter,
                         onSelectLevelFilter = onSelectLevelFilter,
-                        mcpServerName = state.filterServerName,
-                        onClearMcpFilter = onClearMcpFilter,
+                        sourceFilter = state.sourceFilter,
+                        onClearSourceFilter = onClearSourceFilter,
                         tagFilter = state.filterTag,
                         onClearTagFilter = { onSelectTagFilter(null) },
                         modifier = Modifier.weight(1f)

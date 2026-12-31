@@ -2,6 +2,7 @@ package com.aicode.feature.settings.presentation.component
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +30,6 @@ import com.aicode.feature.settings.plugin.PluginDevProjectRef
 import com.aicode.feature.settings.plugin.PluginSettingsController
 import com.aicode.feature.settings.plugin.SessionManagementController
 import com.aicode.feature.onboarding.domain.OnboardingStep
-import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import com.aicode.feature.plugin.domain.InstalledPlugin
 import com.aicode.feature.execution.domain.DownloadedImageRecord
@@ -47,7 +47,6 @@ internal data class SettingsRouterState(
     val viewModel: SettingsViewModel,
     val pluginController: PluginSettingsController,
     val logViewer: SettingsLogViewer,
-    val pluginZipLauncher: ActivityResultLauncher<Array<String>>,
     val onNavigateBack: () -> Unit,
     val pluginLanguageTag: String,
     val onboardingStep: OnboardingStep?,
@@ -272,6 +271,8 @@ internal fun SettingsSectionContent(
                         val sessionSelectAllEnabled = sessionManagementController?.hasSessions() == true
                         Scaffold(
                             containerColor = settingsPageBackground(),
+                            // 底部系统栏留给滚动内容延伸到导航栏后面，各分区在内容底部自留安全区。
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
                             topBar = {
                                 SettingsTopBar(
                                     state = SettingsTopBarState(
@@ -296,7 +297,6 @@ internal fun SettingsSectionContent(
                                         viewModel = viewModel,
                                         pluginController = pluginController,
                                         logViewer = logViewer,
-                                        pluginZipLauncher = pluginZipLauncher,
                                         onNavigateBack = onNavigateBack
                                     ),
                                     ui = ui

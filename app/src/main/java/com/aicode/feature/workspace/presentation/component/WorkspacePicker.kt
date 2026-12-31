@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,10 +33,12 @@ import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
 import com.aicode.core.workspace.model.Workspace
 import com.aicode.core.workspace.model.WorkspaceRef
+import com.aicode.core.workspace.model.WorkspaceType
 import com.aicode.feature.workspace.presentation.WorkspaceViewModel
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Folder
 import compose.icons.feathericons.MoreHorizontal
+import com.aicode.core.ui.AppIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,7 +61,7 @@ fun WorkspaceChip(
             .padding(horizontal = Spacing.md, vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
+        AppIcon(
             FeatherIcons.Folder,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -75,7 +76,7 @@ fun WorkspaceChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Icon(
+        AppIcon(
             FeatherIcons.MoreHorizontal,
             contentDescription = stringResource(R.string.workspace_switch),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -111,7 +112,7 @@ fun WorkspaceIconButton(
         onClick = { showSheet = true },
         modifier = modifier
     ) {
-        Icon(
+        AppIcon(
             FeatherIcons.Folder,
             contentDescription = stringResource(R.string.workspace_open),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -142,6 +143,7 @@ fun WorkspaceIconButton(
 sealed interface WorkspaceSidebarDialog {
     data object Add : WorkspaceSidebarDialog
     data class More(val ref: WorkspaceRef) : WorkspaceSidebarDialog
+    data class CreateWorktree(val ref: WorkspaceRef) : WorkspaceSidebarDialog
     data class Rename(val ref: WorkspaceRef) : WorkspaceSidebarDialog
     data class Delete(val ref: WorkspaceRef) : WorkspaceSidebarDialog
 }
@@ -213,8 +215,30 @@ fun WorkspaceSidebarDialogHost(
                 WorkspaceMoreSheet(
                     displayName = displayName(workspace),
                     canDelete = workspace.canDelete && workspaces.size > 1,
+                    onCreateWorktree = if (
+                        workspace.available && !workspace.isWorktree &&
+                        workspace.type != WorkspaceType.EXTERNAL_LOCAL
+                    ) {
+                        { onDialogChange(WorkspaceSidebarDialog.CreateWorktree(workspace.ref)) }
+                    } else null,
                     onRename = { onDialogChange(WorkspaceSidebarDialog.Rename(workspace.ref)) },
                     onDelete = { onDialogChange(WorkspaceSidebarDialog.Delete(workspace.ref)) },
+                    onDismiss = onDismiss
+                )
+            } else {
+                LaunchedEffect(currentDialog.ref) { onDismiss() }
+            }
+        }
+        is WorkspaceSidebarDialog.CreateWorktree -> {
+            val workspace = workspaces.firstOrNull { it.ref == currentDialog.ref }
+            if (workspace != null) {
+                CreateWorktreeDialog(
+                    workspace = workspace,
+                    viewModel = viewModel,
+                    onCreated = { created ->
+                        onWorkspaceAdded(created)
+                        onDismiss()
+                    },
                     onDismiss = onDismiss
                 )
             } else {

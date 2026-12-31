@@ -28,7 +28,6 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.aicode.core.ui.AdaptiveModalBottomSheet
@@ -59,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.SettingsDivider
 import com.aicode.core.ui.SettingsGroup
@@ -80,6 +80,7 @@ import compose.icons.feathericons.Plus
 import compose.icons.feathericons.RefreshCw
 import compose.icons.feathericons.Tag
 import compose.icons.feathericons.Trash2
+import com.aicode.core.ui.AppIcon
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -426,10 +427,11 @@ internal fun BranchesTab(
     val localTree = remember(localBranches) { buildBranchTree(localBranches) }
     val remoteTree = remember(remoteBranches) { buildBranchTree(remoteBranches) }
 
+    val navBottom = rememberNavigationBarBottomInset()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = 70.dp),
+        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = 70.dp + navBottom),
         verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         item { BranchesOverview(currentBranch, localBranches.size, remoteBranches.size, tags.size, hasCurrentBranch) }
@@ -491,7 +493,7 @@ internal fun BranchesTab(
                         if (divergenceLoading) {
                             CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
                         } else {
-                            Icon(
+                            AppIcon(
                                 imageVector = FeatherIcons.RefreshCw,
                                 contentDescription = stringResource(R.string.git_upstream_refresh),
                                 modifier = Modifier.size(14.dp),
@@ -503,7 +505,7 @@ internal fun BranchesTab(
                         onClick = onToggleShowDivergence,
                         modifier = Modifier.size(28.dp)
                     ) {
-                        Icon(
+                        AppIcon(
                             imageVector = if (showUpstreamDivergence) FeatherIcons.Eye else FeatherIcons.EyeOff,
                             contentDescription = stringResource(
                                 if (showUpstreamDivergence) R.string.common_hide else R.string.common_show
@@ -591,7 +593,7 @@ private fun BranchesOverview(
     ) {
         Column(modifier = Modifier.padding(Spacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                AppIcon(
                     FeatherIcons.GitBranch,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
@@ -678,7 +680,7 @@ private fun RefSectionHeader(
         }
         if (onAdd != null) {
             IconButton(onClick = onAdd, modifier = Modifier.size(28.dp)) {
-                Icon(
+                AppIcon(
                     FeatherIcons.Plus,
                     contentDescription = stringResource(R.string.git_new),
                     modifier = Modifier.size(16.dp),
@@ -772,7 +774,7 @@ private fun RefRow(
                     color = MaterialTheme.colorScheme.primary
                 )
             } else {
-                Icon(
+                AppIcon(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
@@ -855,7 +857,7 @@ private fun RefActionSheet(
                             .padding(horizontal = Spacing.lg, vertical = Spacing.md),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
+                        AppIcon(
                             imageVector = action.icon,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),

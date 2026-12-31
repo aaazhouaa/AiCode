@@ -29,7 +29,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.aicode.core.ui.AdaptiveModalBottomSheet
@@ -67,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.rememberNavigationBarBottomInset
 import com.aicode.core.theme.GitLanePalette
 import com.aicode.core.theme.semanticColors
 import com.aicode.feature.git.data.repository.GitGraphDisplayMode
@@ -94,6 +94,7 @@ import com.aicode.core.ui.AppTextField
 import com.aicode.core.ui.ModelSearchField
 import com.aicode.core.ui.dialogTextFieldColors
 import kotlinx.coroutines.launch
+import com.aicode.core.ui.AppIcon
 
 /** 紧凑模式下拓扑区最大宽度。 */
 private val COMPACT_GRAPH_MAX_WIDTH = 96.dp
@@ -195,7 +196,7 @@ internal fun LogTab(
                 trailing = if (searchQuery.isNotEmpty()) {
                     {
                         IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(24.dp)) {
-                            Icon(
+                            AppIcon(
                                 FeatherIcons.X,
                                 contentDescription = null,
                                 tint = MaterialTheme.semanticColors.subtleText,
@@ -243,13 +244,14 @@ internal fun LogTab(
                 // 滚动容器占满整屏（与状态/分支页一致）：白色卡片是滚动内容的一部分——
                 // 内容少时卡片收缩在顶部；滚动时整卡可滚过 tab 被渐变蒙版渐隐，
                 // 滚到底卡片底部停在 tab 上方（底部 70dp 留白）。
+                val navBottom = rememberNavigationBarBottomInset()
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .padding(horizontal = Spacing.lg),
                     state = listState,
-                    contentPadding = PaddingValues(bottom = 70.dp)
+                    contentPadding = PaddingValues(bottom = 70.dp + navBottom)
                 ) {
                     itemsIndexed(commits, key = { _, c -> c.hash }) { index, c ->
                         val shape = when {
@@ -360,7 +362,7 @@ private fun AuthorFilterButton(
                     .clickable { expanded = true },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
+                AppIcon(
                     imageVector = FeatherIcons.User,
                     contentDescription = stringResource(R.string.git_filter_by_author),
                     modifier = Modifier.size(20.dp),
@@ -377,7 +379,7 @@ private fun AuthorFilterButton(
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.git_filter_all_authors)) },
                 trailingIcon = if (selected == null) {
-                    { Icon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    { AppIcon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 } else null,
                 onClick = {
                     onSelect(null)
@@ -397,7 +399,7 @@ private fun AuthorFilterButton(
                         )
                     },
                     trailingIcon = if (selected == author) {
-                        { Icon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        { AppIcon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     } else null,
                     onClick = {
                         onSelect(author)
@@ -429,7 +431,7 @@ private fun GraphToggleButton(
                 .clickable { onSelect(if (hidden) GitGraphDisplayMode.COMPACT else GitGraphDisplayMode.HIDDEN) },
             contentAlignment = Alignment.Center
         ) {
-            Icon(
+            AppIcon(
                 imageVector = if (hidden) FeatherIcons.EyeOff else FeatherIcons.Eye,
                 contentDescription = stringResource(
                     if (hidden) R.string.git_graph_mode_show else R.string.git_graph_mode_hidden
@@ -508,7 +510,7 @@ private fun GraphCommitRow(
                             strokeWidth = 2.dp
                         )
                     } else {
-                        Icon(
+                        AppIcon(
                             imageVector = FeatherIcons.ChevronRight,
                             contentDescription = stringResource(R.string.common_expand),
                             modifier = Modifier.size(16.dp),
@@ -734,7 +736,7 @@ private fun RefPills(refs: List<GitGraphRef>) {
                     modifier = Modifier.padding(horizontal = Spacing.sm, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
+                    AppIcon(
                         imageVector = if (ref.isRemote) FeatherIcons.Cloud else if (ref.isBranch) FeatherIcons.GitBranch else FeatherIcons.Tag,
                         contentDescription = null,
                         tint = fg,
@@ -1121,7 +1123,7 @@ private fun CommitDetailSheet(
                         shape = RoundedCornerShape(Radius.sm),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                     ) {
-                        Icon(FeatherIcons.GitBranch, contentDescription = null, modifier = Modifier.size(13.dp))
+                        AppIcon(FeatherIcons.GitBranch, contentDescription = null, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(Spacing.xs))
                         Text(stringResource(R.string.git_tab_branches), style = MaterialTheme.typography.labelSmall)
                     }
@@ -1131,7 +1133,7 @@ private fun CommitDetailSheet(
                         shape = RoundedCornerShape(Radius.sm),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                     ) {
-                        Icon(FeatherIcons.Tag, contentDescription = null, modifier = Modifier.size(13.dp))
+                        AppIcon(FeatherIcons.Tag, contentDescription = null, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(Spacing.xs))
                         Text(stringResource(R.string.git_tags), style = MaterialTheme.typography.labelSmall)
                     }
@@ -1141,7 +1143,7 @@ private fun CommitDetailSheet(
                         shape = RoundedCornerShape(Radius.sm),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                     ) {
-                        Icon(FeatherIcons.RotateCcw, contentDescription = null, modifier = Modifier.size(13.dp))
+                        AppIcon(FeatherIcons.RotateCcw, contentDescription = null, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(Spacing.xs))
                         Text("Reset", style = MaterialTheme.typography.labelSmall)
                     }

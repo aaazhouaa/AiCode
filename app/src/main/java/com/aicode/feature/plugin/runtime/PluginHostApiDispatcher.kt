@@ -1,5 +1,9 @@
 package com.aicode.feature.plugin.runtime
 
+import com.aicode.core.util.ApkInstaller
+import com.aicode.feature.agent.domain.shizuku.ShizukuTransferFile
+import com.aicode.feature.agent.domain.shizuku.parseShizukuTransferSpecs
+import com.aicode.feature.agent.domain.shizuku.resolveShizukuTransferFiles
 import com.aicode.feature.execution.domain.CommandEngine
 import com.aicode.feature.plugin.domain.PluginHostException
 import com.aicode.feature.plugin.domain.PluginHostPaths
@@ -7,7 +11,10 @@ import com.aicode.feature.plugin.overlay.PluginOverlayException
 import com.aicode.feature.plugin.overlay.PluginOverlayManager
 import com.aicode.core.workspace.FileAccessProvider
 import com.aicode.feature.execution.domain.PathHomeResolver
+import java.net.URLConnection
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -39,10 +46,12 @@ class PluginHostApiDispatcher @Inject constructor(
     private val commandEngine: CommandEngine,
     private val notifier: PluginNotifier,
     private val terminalRunner: PluginTerminalRunner,
+    private val executionChannelResolver: PluginExecutionChannelResolver,
     private val shizukuRunner: PluginShizukuRunner,
     private val tipManager: PluginTipManager,
     private val overlayManager: PluginOverlayManager,
     private val chatService: PluginChatService,
+    private val filePickerService: PluginFilePickerService,
     private val modelService: PluginModelService,
     private val providerService: PluginProviderService,
     private val secretStore: PluginSecretStore,
@@ -66,7 +75,35 @@ class PluginHostApiDispatcher @Inject constructor(
         modelOrigin: String = origin.name.lowercase()
     ): JsonElement {
         try {
-            return dispatchInternal(pluginId, method, params, origin, workspaceRoot, modelOrigin)
+            PluginDevHostMocks.find(pluginId, method)?.let { mocked ->
+                val envelope = mocked as? JsonObject
+                val error = envelope?.get("error") as? JsonObject
+                if (error != null) {
+                    val code = (error["code"] as? JsonPrimitive)?.contentOrNull ?: "HOST_ERROR"
+                    val message = (error["message"] as? JsonPrimitive)?.contentOrNull ?: ""
+                    throw PluginHostException(code, message)
+                }
+                if (envelope != null && envelope.containsKey("result")) {
+                    return envelope["result"] ?: kotlinx.serialization.json.JsonNull
+                }
+                return mocked
+            }
+            val name = method.removePrefix("host.")
+            return if (name in CHANNEL_BOUND_METHODS) {
+                executionChannelResolver.withChannel(params["channel"]) { channel ->
+                    dispatchInternal(
+                        pluginId = pluginId,
+                        method = method,
+                        params = params,
+                        origin = origin,
+                        workspaceRoot = { channel.workspaceRoot },
+                        modelOrigin = modelOrigin,
+                        commandWorkspacePath = { channel.nativeWorkspacePath }
+                    )
+                }
+            } else {
+                dispatchInternal(pluginId, method, params, origin, workspaceRoot, modelOrigin)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: PluginHostException) {
@@ -90,7 +127,8 @@ class PluginHostApiDispatcher @Inject constructor(
         params: JsonObject,
         origin: PluginHostApiOrigin,
         workspaceRoot: () -> String,
-        modelOrigin: String
+        modelOrigin: String,
+        commandWorkspacePath: () -> String? = { workspaceRoot() }
     ): JsonElement {
         val name = method.removePrefix("host.")
         if (origin == PluginHostApiOrigin.OVERLAY &&
@@ -130,11 +168,13 @@ class PluginHostApiDispatcher @Inject constructor(
 
             "app.isForeground" -> JsonPrimitive(overlayManager.isAppForeground())
             "app.info" -> systemService.appInfo(pluginId)
-            "bash" -> bash(params, workspaceRoot)
+            "bash" -> bash(params, commandWorkspacePath)
             "shizuku.exec" -> shizukuRunner.exec(
                 pluginId,
                 PluginHostPaths.requireString(params, "command"),
-                (params["timeout"] as? JsonPrimitive)?.longOrNull ?: DEFAULT_SHIZUKU_TIMEOUT_SECONDS
+                (params["timeout"] as? JsonPrimitive)?.longOrNull ?: DEFAULT_SHIZUKU_TIMEOUT_SECONDS,
+                parseShizukuTransfers(params, "push", paths),
+                parseShizukuTransfers(params, "pull", paths)
             ).toJson()
             "notify" -> processOnly(origin, name) { notifier.notify(pluginId, params) }
             "tip" -> tipManager.show(pluginId, params)
@@ -159,7 +199,12 @@ class PluginHostApiDispatcher @Inject constructor(
             "chat.createSession" -> chatService.createSession(pluginId, params)
             "chat.listMessages" -> chatService.listMessages(pluginId, params)
             "chat.sendMessage" -> chatService.sendMessage(pluginId, params)
+            "chat.listQueuedMessages" -> chatService.listQueuedMessages(pluginId, params)
+            "chat.cancelMessage" -> chatService.cancelMessage(pluginId, params)
+            "chat.editMessage" -> chatService.editMessage(pluginId, params)
+            "chat.sendFile" -> chatService.sendFile(pluginId, params)
             "chat.setDraft" -> chatService.setDraft(pluginId, params)
+            "chat.getDraft" -> chatService.getDraft(pluginId, params)
             "chat.stop" -> chatService.stop(pluginId, params)
             "chat.openSession" -> chatService.openSession(pluginId, params)
             "chat.getSession" -> chatService.getSession(pluginId, params)
@@ -204,6 +249,8 @@ class PluginHostApiDispatcher @Inject constructor(
                 pluginId,
                 PluginHostPaths.requireString(params, "url")
             )
+            "ui.openFile" -> openFile(pluginId, params, paths)
+            "ui.pickFile" -> filePickerService.pickFile(pluginId, params)
             "log", "log.write" -> systemService.log(
                 pluginId,
                 PluginHostPaths.requireString(params, "level"),
@@ -238,6 +285,7 @@ class PluginHostApiDispatcher @Inject constructor(
             "workspaces.upsert" -> processOnly(origin, name) { workspaceHostService.upsert(pluginId, params) }
             "workspaces.remove" -> processOnly(origin, name) { workspaceHostService.remove(pluginId, params) }
             "workspaces.set" -> processOnly(origin, name) { workspaceHostService.set(pluginId, params) }
+            "workspaces.setDefaultModel" -> processOnly(origin, name) { workspaceHostService.setDefaultModel(pluginId, params) }
             "sessions.upsert" -> processOnly(origin, name) { externalSessionHostService.upsert(pluginId, params) }
             "sessions.remove" -> processOnly(origin, name) {
                 externalSessionHostService.remove(pluginId, params).also {
@@ -266,7 +314,7 @@ class PluginHostApiDispatcher @Inject constructor(
         }
     }
 
-    private suspend fun bash(params: JsonObject, workspaceRoot: () -> String): JsonObject {
+    private suspend fun bash(params: JsonObject, projectPath: () -> String?): JsonObject {
         val command = PluginHostPaths.requireString(params, "command")
         if (command.isBlank()) throw PluginHostException("PARAM_INVALID", "empty command")
         if (command.length > PluginHostPaths.MAX_COMMAND_CHARS) {
@@ -276,7 +324,7 @@ class PluginHostApiDispatcher @Inject constructor(
             ?: PluginHostPaths.DEFAULT_BASH_TIMEOUT_SECONDS
         val timeoutMs = timeoutSeconds.coerceIn(1L, PluginHostPaths.MAX_BASH_TIMEOUT_SECONDS) * 1000L
         // 插件路径不走 AI 工具链的限幅：输出原样返回，只在硬上限处截断。
-        val result = commandEngine.runCommandSyncUnbounded(command, workspaceRoot(), timeoutMs)
+        val result = commandEngine.runCommandSyncUnbounded(command, projectPath(), timeoutMs)
         return buildJsonObject {
             put("output", result.output)
             put("exitCode", result.exitCode)
@@ -358,6 +406,35 @@ class PluginHostApiDispatcher @Inject constructor(
         return buildJsonObject { put("ok", written) }
     }
 
+    /**
+     * 用系统对应 App 打开插件指定的文件：APK 走系统安装器，其余由系统按 MIME 打开。
+     * 路径规则与 `host.fs.*` 相同，`channel` 决定从哪个执行后端取文件（远程文件先下载到本地副本）。
+     */
+    private suspend fun openFile(pluginId: String, params: JsonObject, paths: PluginHostPaths): JsonElement {
+        val rawPath = PluginHostPaths.requireString(params, "path").trim()
+        if (rawPath.isBlank()) throw PluginHostException("PARAM_INVALID", "path is blank")
+        val target = paths.resolveForAccess(rawPath)
+        if (!fileAccess.exists(target) || !fileAccess.isFile(target)) {
+            throw PluginHostException("NOT_FOUND", "not a file: $rawPath")
+        }
+        val fileName = (params["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: rawPath.substringAfterLast('/').ifBlank { "file" }
+        val mimeType = (params["mimeType"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: guessOpenFileMimeType(fileName)
+        val local = withContext(Dispatchers.IO) {
+            runCatching { fileAccess.copyToLocal(target) }.getOrNull()
+                ?.takeIf { it.isFile }
+                ?: throw PluginHostException("NOT_FOUND", "cannot read file: $rawPath")
+        }
+        return systemService.openFile(pluginId, local, fileName, mimeType)
+    }
+
+    private fun guessOpenFileMimeType(fileName: String): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (ext == "apk" || ext == "apks" || ext == "xapk") return ApkInstaller.APK_MIME_TYPE
+        return URLConnection.guessContentTypeFromName(fileName) ?: "application/octet-stream"
+    }
+
     private suspend fun <T> processOnly(
         origin: PluginHostApiOrigin,
         method: String,
@@ -369,6 +446,19 @@ class PluginHostApiDispatcher @Inject constructor(
         return block()
     }
 
+    private fun parseShizukuTransfers(
+        params: JsonObject,
+        key: String,
+        paths: PluginHostPaths
+    ): List<ShizukuTransferFile> {
+        return try {
+            val specs = parseShizukuTransferSpecs(params[key], key)
+            resolveShizukuTransferFiles(specs, key) { paths.resolveForAccess(it) }
+        } catch (e: IllegalArgumentException) {
+            throw PluginHostException("PARAM_INVALID", e.message ?: "invalid $key")
+        }
+    }
+
     private fun PluginShizukuResult.toJson(): JsonObject = buildJsonObject {
         put("output", output)
         put("exitCode", exitCode)
@@ -376,6 +466,22 @@ class PluginHostApiDispatcher @Inject constructor(
     }
 
     private companion object {
+        val CHANNEL_BOUND_METHODS = setOf(
+            "bash",
+            "terminal.run",
+            "ui.openFile",
+            "fs.read",
+            "fs.write",
+            "fs.list",
+            "fs.delete",
+            "fs.stat",
+            "fs.mkdir",
+            "fs.rename",
+            "fs.copy",
+            "fs.append",
+            "fs.readBinary",
+            "fs.writeBinary"
+        )
         const val MAX_TERMINAL_TITLE_CHARS = 120
         const val DEFAULT_SHIZUKU_TIMEOUT_SECONDS = 120L
     }

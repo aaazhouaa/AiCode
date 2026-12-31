@@ -4,6 +4,7 @@ import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.checkpoint.CheckpointManager
 import com.aicode.feature.agent.domain.model.UserMessageAnchor
 import com.aicode.feature.agent.domain.repository.MessageRepository
+import com.aicode.feature.agent.domain.session.ChatObservationEvents
 import com.aicode.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aicode.feature.agent.domain.session.external.ExternalSessionSummary
 import com.aicode.feature.agent.domain.model.AgentAttachment
@@ -46,7 +47,8 @@ class ChatHistoryCoordinator @Inject constructor(
     private val messagePersistenceUseCase: MessagePersistenceUseCase,
     private val checkpointRepository: CheckpointRepository,
     private val checkpointManager: CheckpointManager,
-    private val agentRunManager: AgentRunManager
+    private val agentRunManager: AgentRunManager,
+    private val observationEvents: ChatObservationEvents
 ) {
     private val _messageLimit = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val defaultLimit = 30
@@ -250,7 +252,17 @@ class ChatHistoryCoordinator @Inject constructor(
 
     suspend fun updateMessageContent(messageId: String, newContent: String) {
         try {
+            val message = messageRepository.getMessageById(messageId)
             messagePersistenceUseCase.updateContent(messageId, newContent)
+            if (message != null && message.content != newContent) {
+                observationEvents.messageEdited(
+                    sessionId = message.sessionId,
+                    messageId = messageId,
+                    content = null,
+                    workspaceRef = observationEvents.captureWorkspaceRef(),
+                    external = null
+                )
+            }
         } catch (e: Exception) {
             FileLogger.e(TAG, "更新消息失败", e)
         }
@@ -260,10 +272,23 @@ class ChatHistoryCoordinator @Inject constructor(
     suspend fun deleteMessage(messageId: String) {
         try {
             val msg = messageRepository.getMessageById(messageId)
+            val deletedIds = if (msg != null && msg.role == MessageRole.USER) {
+                listOf(msg.id) + messageRepository.getMessageIdsAfterTimestamp(msg.sessionId, msg.timestamp)
+            } else {
+                listOfNotNull(msg?.id)
+            }
             if (msg != null && msg.role == MessageRole.USER) {
                 messageRepository.deleteMessagesAfterTimestamp(msg.sessionId, msg.timestamp)
             }
             messageRepository.deleteMessageById(messageId)
+            if (msg != null) {
+                observationEvents.messagesDeleted(
+                    sessionId = msg.sessionId,
+                    messageIds = deletedIds,
+                    workspaceRef = observationEvents.captureWorkspaceRef(),
+                    external = null
+                )
+            }
         } catch (e: Exception) {
             FileLogger.e(TAG, "删除消息失败", e)
         }
@@ -280,6 +305,15 @@ class ChatHistoryCoordinator @Inject constructor(
      */
     private val _rewindConflicts = MutableStateFlow<List<String>>(emptyList())
     val rewindConflicts: StateFlow<List<String>> = _rewindConflicts.asStateFlow()
+
+    /**
+     * 检查点回滚（恢复文件与/或撤销对话）是否进行中。
+     *
+     * 远程模式下恢复文件经 SFTP 逐个读写，改动多时可能持续数秒以上；UI 据此显示进度遮罩，
+     * 并在整个回滚完成前保持当前消息列表不变。
+     */
+    private val _isRewinding = MutableStateFlow(false)
+    val isRewinding: StateFlow<Boolean> = _isRewinding.asStateFlow()
 
     /** UI 已展示过冲突提示，清空以免重复弹。 */
     fun clearRewindConflicts() {
@@ -303,26 +337,50 @@ class ChatHistoryCoordinator @Inject constructor(
         isExternalActive: () -> Boolean,
         onFillPrompt: (String, List<AgentAttachment>) -> Unit
     ) {
+        if (_isRewinding.value) return
         dismissRewindMenu()
-        agentRunManager.withSessionRewind(sessionId) {
-            val target = messageRepository.getMessageById(messageId) ?: return@withSessionRewind
-            if (target.sessionId != sessionId || target.isCompactionMarker || target.isContextSummary) return@withSessionRewind
-            checkpointManager.setActiveCheckpointId(sessionId, null)
+        _isRewinding.value = true
+        try {
+            agentRunManager.withSessionRewind(sessionId) {
+                val target = messageRepository.getMessageById(messageId) ?: return@withSessionRewind
+                if (target.sessionId != sessionId || target.isCompactionMarker || target.isContextSummary) return@withSessionRewind
+                checkpointManager.setActiveCheckpointId(sessionId, null)
 
-            if (option != RewindOption.RESTORE_CONVERSATION) {
-                val checkpoint = checkpointRepository.getCheckpointBySessionAndMessage(sessionId, messageId)
-                if (checkpoint != null) {
-                    val result = checkpointManager.restoreCodeToCheckpoint(sessionId, checkpoint.id)
-                    _rewindConflicts.value = result.skipped
+                var codeRestored = false
+                if (option != RewindOption.RESTORE_CONVERSATION) {
+                    val checkpoint = checkpointRepository.getCheckpointBySessionAndMessage(sessionId, messageId)
+                    if (checkpoint != null) {
+                        val result = checkpointManager.restoreCodeToCheckpoint(sessionId, checkpoint.id)
+                        _rewindConflicts.value = result.skipped
+                        codeRestored = true
+                    }
+                }
+                var conversationRewound = false
+                if (option != RewindOption.RESTORE_CODE) {
+                    messagePersistenceUseCase.rewindConversation(sessionId, target.timestamp)
+                    agentRunManager.estimateRewoundContext(sessionId)
+                    conversationRewound = true
+                    if (currentSessionId.value == sessionId && !isExternalActive()) {
+                        onFillPrompt(target.content, target.attachments)
+                    }
+                }
+                if (codeRestored || conversationRewound) {
+                    val optionName = when {
+                        codeRestored && conversationRewound -> "both"
+                        conversationRewound -> "conversation"
+                        else -> "code"
+                    }
+                    observationEvents.sessionRewound(
+                        sessionId = sessionId,
+                        messageId = messageId,
+                        option = optionName,
+                        workspaceRef = observationEvents.captureWorkspaceRef(),
+                        external = null
+                    )
                 }
             }
-            if (option != RewindOption.RESTORE_CODE) {
-                messagePersistenceUseCase.rewindConversation(sessionId, target.timestamp)
-                agentRunManager.estimateRewoundContext(sessionId)
-                if (currentSessionId.value == sessionId && !isExternalActive()) {
-                    onFillPrompt(target.content, target.attachments)
-                }
-            }
+        } finally {
+            _isRewinding.value = false
         }
     }
 

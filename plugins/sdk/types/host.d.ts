@@ -1,8 +1,8 @@
 /**
  * AiCode 插件**进程侧**宿主桥类型声明。
  *
- * 对应宿主 `PluginRuntimeManager.hostRequest` 的分发表：插件常驻进程（JavaScript / Python）
- * 通过 `hostCall(method, params)` 调用宿主，`method` 即本文件 {@link HostMethodMap} 的键。
+ * 对应宿主 `PluginHostApiDispatcher.dispatchInternal` 的分发表（请求由 `PluginRuntimeManager` 转入）：
+ * 插件常驻进程（JavaScript / Python）通过 `hostCall(method, params)` 调用宿主，`method` 即本文件 {@link HostMethodMap} 的键。
  * 与页面桥（`@jieapi/plugin-sdk/page`）不是同一套：页面桥跑在 WebView 里、方法名不带前缀、
  * 能力面也不完全一致，别把两者混用。
  *
@@ -10,8 +10,8 @@
  * `declare global { const aicode }`，一旦被进程侧代码间接引入，子进程里会凭空多出全局
  * `aicode`，让开发者误以为页面桥在进程里可用。
  *
- * 维护：宿主 `PluginRuntimeManager` 的 `when` 分支增删方法时同步改这里，
- * `node plugins/scripts/check-host-methods.mjs` 会对账，漏改会报错。
+ * 维护：宿主 `PluginHostApiDispatcher.dispatchInternal` 的分支增删方法或读取字段时同步改这里，
+ * `node scripts/check-host-methods.mjs` 会对账方法名与分支体内逐字段读取的参数，漏改会报错。
  * 同名方法的结构与页面桥保持一致（两侧走同一批宿主 service）；`host.notify`、
  * `host.tip`、`host.ports.*` 是进程侧独有，结构以宿主实现为准。
  */
@@ -72,6 +72,11 @@ export type AicodeErrorCode =
   | 'FILE_EXISTS'
   | 'STALE_CONTEXT'
   | 'IO_ERROR'
+  | 'FILE_UNSHAREABLE'
+  | 'INSTALL_PERMISSION_REQUIRED'
+  | 'FILE_PICKER_BUSY'
+  | 'FILE_PICKER_TIMEOUT'
+  | 'NO_ACTIVITY'
   | 'STORAGE_FAILED'
   | 'TOO_MANY_WATCHES'
   | 'WATCH_FAILED'
@@ -82,6 +87,9 @@ export type AicodeErrorCode =
   | 'CHAT_UI_UNAVAILABLE'
   | 'CHAT_BUSY'
   | 'MODE_UNSUPPORTED'
+  | 'MESSAGE_NOT_FOUND'
+  | 'MESSAGE_NOT_EDITABLE'
+  | 'CHANNEL_UNAVAILABLE'
   | 'APPROVAL_NOT_FOUND'
   | 'NOT_REMEMBERABLE'
   // 模型
@@ -146,6 +154,25 @@ export interface OkResult {
   ok: boolean;
 }
 
+/** `host.ui.openFile` 的返回；`install: true` 表示已拉起系统安装器而非普通打开。 */
+export interface OpenFileResult {
+  ok: boolean;
+  install: boolean;
+}
+
+/** `host.ui.pickFile` 返回的已选文件；`path` 为插件数据目录下的 `data://picked/…` 虚拟路径。 */
+export interface PickedFile {
+  name: string;
+  path: string;
+  size: number;
+  mimeType: string;
+}
+
+export interface PickFileResult {
+  /** 用户取消时为空数组。 */
+  files: PickedFile[];
+}
+
 /** 浮层的可见性策略。 */
 export type OverlayVisibilityPolicy = 'always' | 'foreground' | 'background';
 
@@ -156,31 +183,90 @@ export type ApprovalChoice = 'once' | 'always' | 'reject';
 export type PlanApprovalChoice = 'approve' | 'refine';
 
 /** 新建会话可用的模式。 */
-export type ChatMode = 'build' | 'plan';
+export type ChatMode = 'build' | 'plan' | 'auto';
+
+/** 插件命令、终端和文件操作使用的执行通道；省略时跟随当前执行模式。 */
+export type ExecutionChannel = 'follow' | 'local' | 'remote';
 
 export type ObservedChatMode = 'BUILD' | 'PLAN' | 'AUTO';
 
-/** 用于 observe Hook，也可由可见的插件页面通过 events.on 接收。 */
+/**
+ * 用于 observe Hook，也可由可见的插件页面通过 events.on 接收。
+ * 每个 observe 事件的 payload 由宿主按事件类序列化生成，额外带一个 `event` 字段（值等于事件名），
+ * 可空字段显式输出 `null` 而不是省略；`chat.*` 事件在本地会话时 `pluginId` / `sourceKey` 为 `null`。
+ */
 export interface PluginObservationPayloads {
   'app.foreground.changed': { isForeground: boolean };
   'workspace.changed': { previousWorkspaceKey: string | null; workspaceKey: string | null; backendId: string | null };
-  'chat.session.created': { sessionId: string; source: 'user' | 'plugin' };
-  'chat.session.selected': { sessionId: string };
+  'chat.session.created': { sessionId: string; sessionSource: 'local' | 'external'; pluginId?: string | null; sourceKey?: string | null; source: 'user' | 'plugin' };
+  'chat.session.selected': { sessionId: string; sessionSource: 'local' | 'external'; pluginId?: string | null; sourceKey?: string | null };
+  /** 本地会话删除或外部会话源会话被宿主删除成功后触发；级联删除的子会话逐个通知。 */
+  'chat.session.deleted': {
+    sessionId: string;
+    sessionSource: 'local' | 'external';
+    pluginId?: string | null;
+    sourceKey?: string | null;
+  };
+  /** 使用者把会话回退到某条消息并实际执行回退后触发；`option` 为实际回退范围。 */
+  'chat.session.rewound': {
+    sessionId: string;
+    messageId: string;
+    option: 'code' | 'conversation' | 'both';
+    sessionSource: 'local' | 'external';
+    pluginId?: string | null;
+    sourceKey?: string | null;
+  };
   'chat.model.changed': {
     sessionId: string;
     previousProviderId: string | null;
     previousModel: string | null;
     providerId: string;
     model: string;
+    /** `local` 为宿主本地会话；`external` 为插件会话源提供的外部会话。 */
+    sessionSource: 'local' | 'external';
+    /** 仅 `sessionSource` 为 `external` 时存在：该会话所属的插件与来源。 */
+    pluginId?: string | null;
+    sourceKey?: string | null;
+  };
+  /** 使用者改动会话的思考强度；`effort` 为 low / medium / high，空字符串表示清除。 */
+  'chat.reasoning_effort.changed': {
+    sessionId: string;
+    previousEffort: string | null;
+    effort: string;
+    sessionSource: 'local' | 'external';
+    pluginId?: string | null;
+    sourceKey?: string | null;
   };
   'chat.mode.changed': { sessionId: string; previousMode: ObservedChatMode; mode: ObservedChatMode; source: 'user' | 'agent' | 'goal' };
-  'chat.messages.changed': { sessionId: string };
+  'chat.messages.changed': { sessionId: string; sessionSource: 'local' | 'external'; pluginId?: string | null; sourceKey?: string | null };
+  /** 待执行消息队列发生变化；详情通过 `host.chat.listQueuedMessages` 查询。 */
+  'chat.queue.changed': { sessionId: string; sessionSource: 'local' | 'external'; pluginId?: string | null; sourceKey?: string | null };
+  /** 单条消息正文被编辑后触发；外部会话额外携带编辑后的 `content`，本地会话不带正文。 */
+  'chat.message.edited': {
+    sessionId: string;
+    messageId: string;
+    sessionSource: 'local' | 'external';
+    content?: string | null;
+    pluginId?: string | null;
+    sourceKey?: string | null;
+  };
+  /** 消息被删除后触发；删除用户消息时 `messageIds` 包含连带删除的后续消息。 */
+  'chat.messages.deleted': {
+    sessionId: string;
+    messageIds: string[];
+    sessionSource: 'local' | 'external';
+    pluginId?: string | null;
+    sourceKey?: string | null;
+  };
   'chat.approval.changed': {
     sessionId: string;
     requestId: string;
     kind: 'tool' | 'question' | 'plan';
     status: 'pending' | 'resolved' | 'cancelled';
   };
+  /** 使用者在供应商设置里给本插件注册的供应商添加 / 删除模型；只发给提供该供应商的插件。 */
+  'provider.model.added': { providerId: string; model: string; source: 'user' };
+  'provider.model.removed': { providerId: string; model: string; source: 'user' };
 }
 
 /**
@@ -284,6 +370,14 @@ export interface BashResult {
   /** 命令无法启动时为 null。 */
   exitCode: number | null;
   truncated: boolean;
+}
+
+/** Shizuku 宿主与工作区互传的文件；命令中用 `/data/local/tmp/aicode-shizuku/<name>` 引用。 */
+export interface ShizukuTransferFile {
+  /** 工作区文件路径，支持工作区路径、`~` 与 `data://`。 */
+  path: string;
+  /** 宿主临时目录下的文件名，不含路径分隔符；省略时取 path 的文件名。 */
+  name?: string;
 }
 
 export interface TerminalRunResult {
@@ -395,6 +489,7 @@ export interface ChatMessageListResult {
 export interface ChatRunStateResult {
   sessionId: string;
   run: ChatRun;
+  queuedCount?: number;
 }
 
 export interface ChatWaitForRunResult {
@@ -460,12 +555,41 @@ export interface UserQuestionAnswer {
 export interface ChatAcceptedResult {
   sessionId: string;
   accepted: boolean;
+  /** sendMessage / sendFile 返回的用户消息身份；可用于取消或编辑排队消息。 */
+  messageId?: string;
+}
+
+export interface ChatQueuedMessage {
+  messageId: string;
+  text: string;
+  createdAt: number;
+  position: number;
+}
+
+export interface ChatQueuedMessagesResult {
+  sessionId: string;
+  messages: ChatQueuedMessage[];
+}
+
+export interface ChatFileResult {
+  sessionId: string;
+  messageId: string;
+  fileName: string;
+  path: string;
+  sizeBytes: number;
+  accepted: boolean;
 }
 
 /** `chat.setDraft` 的受理回执。 */
 export interface ChatDraftAcceptedResult {
   sessionId?: string;
   accepted: boolean;
+}
+
+/** `chat.getDraft` 返回的输入框文本草稿。 */
+export interface ChatDraftResult {
+  sessionId: string;
+  text: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -627,7 +751,7 @@ export interface ModelReadOptions {
   /** 上次读取返回的 cursor；首次省略或传 0。 */
   cursor?: number;
   maxEvents?: number;
-  /** 没有新事件时的最长等待，默认 15000。 */
+  /** 没有新事件时的最长等待，默认 10000。 */
   waitMs?: number;
 }
 
@@ -726,7 +850,7 @@ export interface HttpRequestOptions {
   method?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | (string & {});
   headers?: Record<string, string>;
   body?: string;
-  /** 单位秒，默认 60。 */
+  /** 单位秒，默认 30。 */
   timeout?: number;
 }
 
@@ -759,6 +883,8 @@ export interface AppInfo {
   packageName: string;
   versionName: string;
   versionCode: number;
+  /** 宿主插件 API 版本，如 `1.1.0`。 */
+  pluginApi: string;
   sdkInt: number;
   languageTag: string;
   isForeground: boolean;
@@ -1056,6 +1182,8 @@ export interface ExternalSessionSummary {
   workspaceId?: string;
   providerId?: string;
   model?: string;
+  /** 使用者在宿主里为该会话选择的思考强度（low / medium / high）；回传后宿主选择器显示该值。 */
+  reasoningEffort?: string;
 }
 
 export interface ExternalSessionMessage {
@@ -1197,6 +1325,10 @@ export type WorkflowStreamEvent =
       reasoning?: string;
       messageId?: string;
       toolCalls?: ChatToolCall[];
+      /** 本条消息的模型用量；宿主用它显示消息级 token 统计。 */
+      inputTokens?: number;
+      outputTokens?: number;
+      cachedInputTokens?: number;
     }
   | { type: 'tool.preparing'; callId: string; toolName: string }
   | {
@@ -1269,32 +1401,37 @@ export type WorkflowStreamEvent =
  * 进程侧可调用的宿主方法。
  *
  * 键即 `hostCall` 的第一个参数；`params` 为 `NoParams` 的方法可以省略第二个参数。
- * 新增方法必须同时改宿主 `PluginRuntimeManager` 与本表。
+ * 新增方法必须同时改宿主 `PluginHostApiDispatcher.dispatchInternal` 与本表。
  */
 export interface HostMethodMap {
   // 文件
-  'host.fs.read': { params: { path: string }; result: FsReadResult };
-  'host.fs.write': { params: { path: string; content: string }; result: OkResult };
-  'host.fs.list': { params: { path: string }; result: FsListResult };
-  'host.fs.delete': { params: { path: string }; result: OkResult };
-  'host.fs.stat': { params: { path: string }; result: FsStatResult };
-  'host.fs.mkdir': { params: { path: string }; result: OkResult };
-  'host.fs.rename': { params: { from: string; to: string }; result: OkResult };
+  'host.fs.read': { params: { path: string; channel?: ExecutionChannel }; result: FsReadResult };
+  'host.fs.write': { params: { path: string; content: string; channel?: ExecutionChannel }; result: OkResult };
+  'host.fs.list': { params: { path: string; channel?: ExecutionChannel }; result: FsListResult };
+  'host.fs.delete': { params: { path: string; channel?: ExecutionChannel }; result: OkResult };
+  'host.fs.stat': { params: { path: string; channel?: ExecutionChannel }; result: FsStatResult };
+  'host.fs.mkdir': { params: { path: string; channel?: ExecutionChannel }; result: OkResult };
+  'host.fs.rename': { params: { from: string; to: string; channel?: ExecutionChannel }; result: OkResult };
   'host.fs.copy': {
-    params: { from: string; to: string; overwrite?: boolean };
+    params: { from: string; to: string; overwrite?: boolean; channel?: ExecutionChannel };
     result: OkResult;
   };
-  'host.fs.append': { params: { path: string; content: string }; result: OkResult };
-  'host.fs.readBinary': { params: { path: string }; result: FsBinaryResult };
-  'host.fs.writeBinary': { params: { path: string; base64: string }; result: OkResult };
+  'host.fs.append': { params: { path: string; content: string; channel?: ExecutionChannel }; result: OkResult };
+  'host.fs.readBinary': { params: { path: string; channel?: ExecutionChannel }; result: FsBinaryResult };
+  'host.fs.writeBinary': { params: { path: string; base64: string; channel?: ExecutionChannel }; result: OkResult };
 
   // App 与命令
   'host.app.isForeground': { params: NoParams; result: boolean };
   'host.app.info': { params: NoParams; result: AppInfo };
   /** `timeout` 单位秒，默认 30、上限 300。 */
-  'host.bash': { params: { command: string; timeout?: number }; result: BashResult };
+  'host.bash': { params: { command: string; timeout?: number; channel?: ExecutionChannel }; result: BashResult };
   'host.shizuku.exec': {
-    params: { command: string; timeout?: number };
+    params: {
+      command: string;
+      timeout?: number;
+      push?: ShizukuTransferFile[];
+      pull?: ShizukuTransferFile[];
+    };
     result: BashResult;
   };
   'host.notify': { params: NotifyOptions; result: OkResult };
@@ -1312,7 +1449,7 @@ export interface HostMethodMap {
 
   // 终端
   'host.terminal.run': {
-    params: { command: string; title?: string };
+    params: { command: string; title?: string; channel?: ExecutionChannel };
     result: TerminalRunResult;
   };
   'host.terminal.poll': {
@@ -1342,12 +1479,40 @@ export interface HostMethodMap {
     result: ChatMessageListResult;
   };
   'host.chat.sendMessage': {
-    params: { sessionId: string; text: string };
+    /** `interject` 为 true 且目标会话忙碌时不进入队列，作为用户插话搭车注入当前轮次。 */
+    params: { sessionId: string; text: string; interject?: boolean };
     result: ChatAcceptedResult;
+  };
+  'host.chat.listQueuedMessages': {
+    params: { sessionId: string };
+    result: ChatQueuedMessagesResult;
+  };
+  'host.chat.cancelMessage': {
+    params: { sessionId: string; messageId?: string; all?: boolean };
+    result: { sessionId: string; cancelled: number };
+  };
+  'host.chat.editMessage': {
+    params: { sessionId: string; messageId: string; text: string };
+    result: { sessionId: string; messageId: string; queued: boolean; ok: boolean };
+  };
+  'host.chat.sendFile': {
+    params: {
+      sessionId: string;
+      path: string;
+      name?: string;
+      mimeType?: string;
+      text?: string;
+      channel?: ExecutionChannel;
+    };
+    result: ChatFileResult;
   };
   'host.chat.setDraft': {
     params: { text: string; sessionId?: string; append?: boolean };
     result: ChatDraftAcceptedResult;
+  };
+  'host.chat.getDraft': {
+    params: { sessionId?: string };
+    result: ChatDraftResult;
   };
   'host.chat.stop': { params: { sessionId: string }; result: ChatAcceptedResult };
   'host.chat.openSession': { params: { sessionId: string }; result: ChatAcceptedResult };
@@ -1452,6 +1617,15 @@ export interface HostMethodMap {
   'host.clipboard.write': { params: { text: string }; result: OkResult };
   'host.share.text': { params: { text: string; title?: string }; result: OkResult };
   'host.ui.openUrl': { params: { url: string }; result: OkResult };
+  'host.ui.openFile': {
+    params: { path: string; name?: string; mimeType?: string; channel?: ExecutionChannel };
+    result: OpenFileResult;
+  };
+  /** 拉起系统文件选择器；用户取消返回空 `files`。 */
+  'host.ui.pickFile': {
+    params: { multiple?: boolean; mimeTypes?: string[] };
+    result: PickFileResult;
+  };
 
   // 日志
   'host.log': {
@@ -1505,6 +1679,11 @@ export interface HostMethodMap {
   };
   'host.workspaces.set': {
     params: { backendId: string; workspaces: WorkspaceItem[] };
+    result: OkResult;
+  };
+  /** 为本插件的一个执行后端（或其下单个工作区）声明默认模型；providerId 必须是本插件注册的供应商。 */
+  'host.workspaces.setDefaultModel': {
+    params: { backendId: string; workspaceId?: string; providerId: string; model: string };
     result: OkResult;
   };
 
